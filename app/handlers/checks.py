@@ -1,0 +1,148 @@
+"""Чеки (мультичеки): создание ссылки-чека на N получателей."""
+from __future__ import annotations
+
+import secrets
+
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from ..config import BRAND, CONFIG
+from ..db import DB
+from ..keyboards import check_menu, verify_menu
+from .. import texts as T
+from ..services import levels
+
+router = Router()
+
+
+class CheckState(StatesGroup):
+    amount = State()
+    qty = State()
+
+
+async def _limit_label(user_id: int) -> str:
+    user = await DB.get_user(user_id)
+    if not user:
+        return "—"
+    refs = await DB.count_refs(user_id)
+    lvl = levels.current_level(int(user["xp"] or 0), refs)
+    if lvl.check_limit is None:
+        return "∞"
+    if lvl.check_limit == 0:
+        return "недоступно"
+    return f"{T.fmt(lvl.check_limit)} {BRAND.currency}/день"
+
+
+async def _show_menu(target: Message, user_id: int) -> None:
+    user = await DB.get_user(user_id)
+    if not user or not user["verified"]:
+        await target.answer(T.CHECK_GATE, reply_markup=verify_menu())
+        return
+    balance = int(user["balance"])
+    await target.answer(
+        T.CHECK_MENU.format(
+            brand=BRAND.name,
+            cur=BRAND.currency,
+            limit=await _limit_label(user_id),
+            available=T.fmt(max(balance, 0)),
+        ),
+        reply_markup=check_menu(),
+    )
+
+
+@router.message(F.text == "🧾 Чеки")
+async def txt_checks(message: Message) -> None:
+    await _show_menu(message, message.from_user.id)
+
+
+@router.callback_query(F.data == "check:menu")
+async def cb_menu(call: CallbackQuery) -> None:
+    await _show_menu(call.message, call.from_user.id)
+    await call.answer()
+
+
+@router.callback_query(F.data == "check:verify")
+async def cb_verify(call: CallbackQuery) -> None:
+    await DB.set_field(call.from_user.id, "verified", 1)
+    await call.answer("Верификация пройдена")
+    await call.message.answer("🛡 Аккаунт верифицирован. Теперь можно создавать чеки.")
+    await _show_menu(call.message, call.from_user.id)
+
+
+@router.callback_query(F.data == "check:create")
+async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
+    user = await DB.get_user(call.from_user.id)
+    refs = await DB.count_refs(call.from_user.id)
+    lvl = levels.current_level(int(user["xp"] or 0), refs)
+    if lvl.check_limit == 0:
+        await call.answer("Чеки недоступны на вашем уровне", show_alert=True)
+        return
+    await state.set_state(CheckState.amount)
+    await call.message.answer(
+        f"Введите сумму чека в {BRAND.currency}.\n"
+        f"Она спишется с баланса сразу.\n\n/cancel — отменить"
+    )
+    await call.answer()
+
+
+@router.message(CheckState.amount)
+async def process_amount(message: Message, state: FSMContext) -> None:
+    try:
+        amount = int((message.text or "").replace(" ", ""))
+    except ValueError:
+        await message.answer("Введите число.")
+        return
+    user = await DB.get_user(message.from_user.id)
+    if amount < 1000:
+        await message.answer("Минимальная сумма чека — 1 000.")
+        return
+    if int(user["balance"]) < amount:
+        await message.answer(f"Недостаточно средств. На балансе: {T.fmt(int(user['balance']))} {BRAND.currency}")
+        return
+    refs = await DB.count_refs(message.from_user.id)
+    lvl = levels.current_level(int(user["xp"] or 0), refs)
+    if lvl.check_limit is not None and amount > lvl.check_limit:
+        await message.answer(f"Лимит вашего уровня — {T.fmt(lvl.check_limit)} {BRAND.currency} в сутки.")
+        return
+    await state.update_data(amount=amount)
+    await state.set_state(CheckState.qty)
+    await message.answer("На сколько человек разделить чек? Например: 10")
+
+
+@router.message(CheckState.qty)
+async def process_qty(message: Message, state: FSMContext) -> None:
+    try:
+        qty = int((message.text or "").replace(" ", ""))
+    except ValueError:
+        await message.answer("Введите число.")
+        return
+    data = await state.get_data()
+    amount = int(data["amount"])
+    if qty < 1 or qty > 1000:
+        await message.answer("От 1 до 1000 получателей.")
+        return
+    per_user = amount // qty
+    if per_user < 1:
+        await message.answer("Слишком маленькая сумма на человека.")
+        return
+
+    await DB.add_balance(message.from_user.id, -amount)
+    code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")
+    await DB.create_check(message.from_user.id, amount, qty, per_user, code)
+    await state.clear()
+
+    link = f"https://t.me/{CONFIG.username}?start=check_{code}"
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="🔗 Поделиться чеком", url=f"https://t.me/share/url?url={link}")]]
+    )
+    await message.answer(
+        f"🎟 <b>Чек создан!</b>\n\n"
+        f"Сумма: <b>{T.fmt(amount)} {BRAND.currency}</b>\n"
+        f"Получателей: {qty} по {T.fmt(per_user)} {BRAND.currency}\n\n"
+        f"Ссылка:\n<code>{link}</code>",
+        reply_markup=kb,
+    )
