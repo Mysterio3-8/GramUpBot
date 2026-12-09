@@ -1,4 +1,4 @@
-﻿"""Конфигурация проекта GramUp.
+﻿"""Конфигурация проекта PR TRON.
 
 Все значения читаются из .env (см. .env.example). Секреты в коде не хранятся.
 """
@@ -42,27 +42,27 @@ def _ids(value: str) -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class Brand:
-    name: str = os.getenv("BRAND_NAME", "GramUp")
-    currency: str = os.getenv("BRAND_CURRENCY", "GRAM")
-    currency_full: str = os.getenv("BRAND_CURRENCY_FULL", "GramUp")
+    name: str = os.getenv("BRAND_NAME", "PR TRON")
+    currency: str = os.getenv("BRAND_CURRENCY", "TRON")
+    currency_full: str = os.getenv("BRAND_CURRENCY_FULL", "PR TRON")
     tagline: str = os.getenv("BRAND_TAGLINE", "Продвижение в Telegram без бюджета")
-    support: str = os.getenv("BRAND_SUPPORT", "@GramUpSupport_bot")
-    news: str = os.getenv("BRAND_NEWS", "@GramUpNews")
-    manager: str = os.getenv("BRAND_MANAGER", "@GramUpManager")
-    color_primary: str = os.getenv("BRAND_COLOR", "#22D3EE")
+    support: str = os.getenv("BRAND_SUPPORT", "@PRTronSupport_bot")
+    news: str = os.getenv("BRAND_NEWS", "@PRTronNews")
+    manager: str = os.getenv("BRAND_MANAGER", "@PRTronManager")
+    color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
 
 
 @dataclass(frozen=True)
 class Config:
     token: str = os.getenv("BOT_TOKEN", "")
-    username: str = os.getenv("BOT_USERNAME", "GramUpPromoBot")
+    username: str = os.getenv("BOT_USERNAME", "PRTronBot")
     admin_ids: tuple[int, ...] = field(default_factory=lambda: _ids(os.getenv("ADMIN_IDS", "")))
     db_path: Path = DATA_DIR / "app.db"
     brand: Brand = field(default_factory=Brand)
 
     # Экономика
-    stars_per_100k: int = int(os.getenv("STARS_PER_100K", "55"))  # сколько Stars за 100 000 GRAM
-    gram_per_star: int = int(os.getenv("GRAM_PER_STAR", "1800"))  # курс пополнения: GRAM за 1 ⭐
+    tron_per_star: int = int(os.getenv("TRON_PER_STAR", os.getenv("GRAM_PER_STAR", "1800")))
+    start_bonus: int = int(os.getenv("START_BONUS", "50000"))  # стартовый баланс новичка
     min_topup_stars: int = int(os.getenv("MIN_TOPUP_STARS", "50"))
     subscribe_hold_days: int = int(os.getenv("SUBSCRIBE_HOLD_DAYS", "7"))
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))
@@ -75,8 +75,13 @@ class Config:
         return bool(self.token)
 
     def to_rate(self, stars: int) -> int:
-        """Сколько GRAM даёт N Stars (курс GRAM_PER_STAR)."""
-        return int(stars * self.gram_per_star)
+        """Сколько TRON даёт N Stars (курс TRON_PER_STAR)."""
+        return int(stars * self.tron_per_star)
+
+    def to_stars(self, amount: int) -> int:
+        """Сколько Stars нужно за N TRON (округление вверх, не ниже минимума)."""
+        stars = -(-int(amount) // max(self.tron_per_star, 1))
+        return max(self.min_topup_stars, stars)
 
 
 CONFIG = Config()

@@ -1,0 +1,115 @@
+# Деплой PR TRON
+
+## Где живёт бот
+
+| Что | Значение |
+| --- | --- |
+| Бот | [@PRTronBot](https://t.me/PRTronBot) (id `9255706521`) |
+| Сервер | `root@94.228.169.126` (Ubuntu, 2 ГБ RAM) |
+| Каталог | `/opt/gramup-bot` |
+| systemd | `gramup-bot.service` (автозапуск, `Restart=always`) |
+| База | `/opt/gramup-bot/data/app.db` (SQLite, создаётся сама) |
+| Логи | `journalctl -u gramup-bot -f` |
+| Git | https://github.com/Mysterio3-8/GramUpBot (ветка `main`, имя репозитория историческое) |
+
+## Важно: репозиторий SHA-256
+
+Репозиторий на GitHub создан в формате объектов **SHA-256** (не SHA-1).
+Обычный `git init` даёт SHA-1, и `git push` падает с
+
+```
+fatal: the receiving end does not support this repository's hash algorithm
+```
+
+Поэтому локально репозиторий инициализирован так:
+
+```powershell
+git init --object-format=sha256
+```
+
+Не пересоздавайте `.git` обычным `git init` — push перестанет работать.
+
+## Обновление кода
+
+```powershell
+cd C:\Users\Илья\Desktop\PR
+git add -A; git commit -m "..." ; git push
+ssh root@94.228.169.126 "cd /opt/gramup-bot && git pull -q origin main && systemctl restart gramup-bot"
+```
+
+Если менялся `.env` (локальный) — залить его отдельно, он не в git:
+
+```powershell
+$b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((Get-Content .env -Raw -Encoding UTF8)))
+ssh root@94.228.169.126 "cd /opt/gramup-bot && echo '$b64' | base64 -d > .env && chmod 600 .env && systemctl restart gramup-bot"
+```
+
+`-Encoding UTF8` обязателен: иначе кириллица в `.env` приедет мусором
+(`РџСЂРѕРґРІРёР¶РµРЅРёРµ…`).
+
+## Проверка
+
+```bash
+ssh root@94.228.169.126 "systemctl status gramup-bot --no-pager | head -8"
+ssh root@94.228.169.126 "journalctl -u gramup-bot -n 40 --no-pager"
+```
+
+В логе должно быть:
+
+```
+PR TRON: Запущен @PRTronBot (PR TRON) · валюта TRON
+aiogram.dispatcher: Run polling for bot @PRTronBot id=9255706521
+```
+
+## Первая установка (с нуля)
+
+```bash
+cd /opt
+git clone https://github.com/Mysterio3-8/GramUpBot.git gramup-bot
+cd gramup-bot
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+nano .env                      # BOT_TOKEN, BOT_USERNAME, ADMIN_IDS, бренд
+```
+
+`/etc/systemd/system/gramup-bot.service`:
+
+```ini
+[Unit]
+Description=PR TRON promo bot (@PRTronBot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/gramup-bot
+ExecStart=/opt/gramup-bot/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl daemon-reload && systemctl enable --now gramup-bot
+```
+
+## Бэкап базы
+
+```bash
+ssh root@94.228.169.126 "tar -czf /root/gramup-$(date +%F).tar.gz -C /opt/gramup-bot data"
+```
+
+## Подводные камни
+
+- Планета блокирует Telegram местами: `api.telegram.org` с сервера доступен,
+  на локальной машине — через локальный прокси (xray/`TgWsProxy`).
+- Один токен = один поллер. Локальный запуск при живом сервисе даёт
+  `409 Conflict` в логах, поэтому локально бот держится только для отладки
+  и останавливается.
+- `assets/` (лого, баннер, `welcome.mp4`) лежат в git — после `git pull`
+  на сервере новые картинки уже там, перезапуск не нужен для статики,
+  но нужен для текстов.

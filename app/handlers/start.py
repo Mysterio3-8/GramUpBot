@@ -13,6 +13,7 @@ from ..db import DB
 from ..keyboards import earn_menu, links_menu, main_menu
 from .. import texts as T
 from ..services import levels
+from ..services.media import answer_card
 
 router = Router()
 log = logging.getLogger(__name__)
@@ -89,18 +90,30 @@ async def txt_earn(message: Message) -> None:
 
 async def show_earn(message: Message) -> None:
     counts = {kind: await DB.tasks_count(kind) for kind in T.CATEGORIES}
-    await message.answer(f"⚡ <b>Заработок</b>\n\n{T.EARN_MENU}", reply_markup=earn_menu(counts))
+    await answer_card(
+        message,
+        "02_earn",
+        f"⚡ <b>Заработок</b>\n\n{T.EARN_MENU}",
+        reply_markup=earn_menu(counts),
+    )
 
 
 @router.message(F.text == "🔗 Полезные ссылки")
 async def txt_links(message: Message) -> None:
-    await message.answer("🔗 <b>Полезные ссылки</b>\n\nВсё важное — в одном месте.", reply_markup=links_menu())
+    await answer_card(
+        message,
+        "11_support",
+        "🔗 <b>Полезные ссылки</b>\n\nВсё важное — в одном месте.",
+        reply_markup=links_menu(),
+    )
 
 
 @router.message(F.text == "📊 Наши боты / Статистика")
 async def txt_stats(message: Message) -> None:
     stats = await DB.stats()
-    await message.answer(
+    await answer_card(
+        message,
+        "10_statistics",
         "📊 <b>Статистика проекта</b>\n\n"
         f"👥 Пользователей: <b>{T.fmt(stats['users'])}</b>\n"
         f"🗂 Заданий создано: <b>{T.fmt(stats['tasks'])}</b>\n"
@@ -116,10 +129,18 @@ async def txt_help(message: Message) -> None:
     await message.answer(T.HELP_TEXT.format(support=BRAND.support), reply_markup=main_menu())
 
 
+@router.callback_query(F.data == "info:help")
+async def cb_help(call: CallbackQuery) -> None:
+    await call.message.answer(T.HELP_TEXT.format(support=BRAND.support), reply_markup=main_menu())
+    await call.answer()
+
+
 @router.callback_query(F.data == "info:rules")
 async def cb_rules(call: CallbackQuery) -> None:
-    await call.message.answer(
-        T.RULES_TEXT.format(days=CONFIG.subscribe_hold_days, support=BRAND.support)
+    await answer_card(
+        call.message,
+        "08_rules",
+        T.RULES_TEXT.format(days=CONFIG.subscribe_hold_days, support=BRAND.support),
     )
     await call.answer()
 

@@ -19,6 +19,7 @@ from ..keyboards import (
 )
 from .. import texts as T
 from ..services import tasks as task_service
+from ..services.media import answer_card
 
 router = Router()
 
@@ -36,12 +37,17 @@ class AdState(StatesGroup):
     waiting_link = State()
     waiting_price = State()
     waiting_qty = State()
+    auto_link = State()
+    auto_price = State()
+    auto_qty = State()
 
 
 async def show_menu(target: Message) -> None:
     user = await DB.get_user(target.from_user.id) if hasattr(target, "from_user") else None
     balance = int(user["balance"]) if user else 0
-    await target.answer(
+    await answer_card(
+        target,
+        "03_promote",
         T.ADVERTISE_MENU.format(balance=T.fmt(balance), cur=BRAND.currency),
         reply_markup=advertise_menu(balance),
     )
@@ -81,7 +87,7 @@ async def show_tasks(call: CallbackQuery, status: str) -> None:
     )
     await call.message.answer(header, reply_markup=my_tasks_menu(status))
     if not rows:
-        await call.message.answer("В этой вкладке пока пусто.")
+        await answer_card(call.message, "12_empty", "В этой вкладке пока пусто.")
         return
     for task in rows[:10]:
         text = (
@@ -182,33 +188,215 @@ async def cb_reject(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "ad:auto")
 async def cb_auto(call: CallbackQuery) -> None:
-    enabled = await DB.get_setting(f"auto:{call.from_user.id}") == "1"
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(
-                text="🟢 Включены" if enabled else "⚪️ Выключены",
-                callback_data="ad:auto:toggle",
-            )],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:advertise")],
-        ]
-    )
-    await call.message.answer(
+    channels = await _auto_channels(call.from_user.id)
+    rows = []
+    for chat_id, title, price, qty, enabled in channels:
+        mark = "🟢" if enabled else "⚪️"
+        rows.append([InlineKeyboardButton(
+            text=f"{mark} {title} · {T.fmt(price)} / {qty}",
+            callback_data=f"ad:auto:switch:{chat_id}",
+        )])
+    rows.append([InlineKeyboardButton(text="➕ Подключить канал", callback_data="ad:auto:add")])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:advertise")])
+
+    body = (
         "⚙️ <b>Авто-задания</b>\n\n"
-        "Бот сам создаёт задания по расписанию, когда в вашем канале появляется новый пост, "
-        "и останавливает их при достижении лимита.\n\n"
-        "Настройка доступна после первого задания.",
-        reply_markup=kb,
+        "Подключите канал — и бот будет сам создавать задание на просмотр "
+        "каждого нового поста. Задание оплачивается с вашего баланса по цене за выполнение.\n\n"
+    )
+    if channels:
+        body += "Ваши каналы:\n" + "\n".join(
+            f"{'🟢' if enabled else '⚪️'} {title} — {T.fmt(price)} {BRAND.currency} × {qty}"
+            for _, title, price, qty, enabled in channels
+        )
+    else:
+        body += "Пока ни одного канала не подключено."
+    await call.message.answer(body, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await call.answer()
+
+
+async def _auto_channels(owner_id: int) -> list[tuple[int, str, int, int, bool]]:
+    """(chat_id, title, price, qty, enabled) для каналов владельца."""
+    out: list[tuple[int, str, int, int, bool]] = []
+    for row in await DB.settings_prefix("auto_owner:"):
+        if str(row["value"]) != str(owner_id):
+            continue
+        try:
+            chat_id = int(str(row["key"]).split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        cfg = (await DB.get_setting(f"auto_cfg:{chat_id}") or "0:0").split(":")
+        try:
+            price, qty = int(cfg[0]), int(cfg[1])
+        except (IndexError, ValueError):
+            price, qty = 0, 0
+        title = await DB.get_setting(f"auto_title:{chat_id}") or str(chat_id)
+        enabled = await DB.get_setting(f"auto:{chat_id}") == "1"
+        out.append((chat_id, title, price, qty, enabled))
+    return out
+
+
+@router.callback_query(F.data.startswith("ad:auto:switch:"))
+async def cb_auto_switch(call: CallbackQuery) -> None:
+    chat_id = int(call.data.split(":")[3])
+    if await DB.get_setting(f"auto_owner:{chat_id}") != str(call.from_user.id):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    enabled = await DB.get_setting(f"auto:{chat_id}") == "1"
+    await DB.set_setting(f"auto:{chat_id}", "0" if enabled else "1")
+    await call.answer("Выключено" if enabled else "Включено")
+    await cb_auto(call)
+
+
+@router.callback_query(F.data == "ad:auto:add")
+async def cb_auto_add(call: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(AdState.auto_link)
+    await call.message.answer(
+        "Пришлите @username канала, где бот уже администратор.\n\n/cancel — отменить"
     )
     await call.answer()
 
 
-@router.callback_query(F.data == "ad:auto:toggle")
-async def cb_auto_toggle(call: CallbackQuery) -> None:
-    current = await DB.get_setting(f"auto:{call.from_user.id}") == "1"
-    await DB.set_setting(f"auto:{call.from_user.id}", "0" if current else "1")
-    await call.answer("Выключено" if current else "Включено")
+@router.message(AdState.auto_link)
+async def process_auto_link(message: Message, state: FSMContext, bot: Bot) -> None:
+    username, _, _ = _parse_target(message.text or "")
+    if not username:
+        await message.answer("Не понял ссылку. Пришлите @username канала.")
+        return
+    try:
+        chat = await bot.get_chat(f"@{username}")
+    except Exception:  # noqa: BLE001
+        await message.answer("Не вижу такой канал. Добавьте бота администратором и попробуйте снова.")
+        return
+    if chat.type != "channel" or not chat.username:
+        await message.answer("Это не публичный канал. Подключить можно только канал с юзернеймом.")
+        return
+    member = await bot.get_chat_member(chat.id, message.from_user.id)
+    if member.status not in {"creator", "administrator"}:
+        await message.answer("Вы должны быть владельцем или администратором этого канала.")
+        return
+    if not await task_service.is_bot_admin(bot, chat.id):
+        await message.answer(
+            "❗️ Бот не администратор этого канала.\n"
+            "Добавьте его в администраторы и пришлите ссылку ещё раз."
+        )
+        return
+    await state.update_data(auto_chat_id=chat.id, auto_title=chat.title or username, auto_username=chat.username)
+    await state.set_state(AdState.auto_price)
+    await message.answer(
+        f"Канал: <b>{chat.title}</b>\n\n"
+        f"Сколько {BRAND.currency} получает исполнитель за просмотр одного поста?\nНапример: 500"
+    )
+
+
+@router.message(AdState.auto_price)
+async def process_auto_price(message: Message, state: FSMContext) -> None:
+    try:
+        price = int((message.text or "").replace(" ", "").replace("_", ""))
+    except ValueError:
+        await message.answer("Введите число, например 500")
+        return
+    if price < 100:
+        await message.answer("Минимум 100 за выполнение.")
+        return
+    await state.update_data(auto_price=price)
+    await state.set_state(AdState.auto_qty)
+    await message.answer("Сколько просмотров нужно на каждый новый пост? Например: 100")
+
+
+@router.message(AdState.auto_qty)
+async def process_auto_qty(message: Message, state: FSMContext) -> None:
+    try:
+        qty = int((message.text or "").replace(" ", ""))
+    except ValueError:
+        await message.answer("Введите число, например 100")
+        return
+    if qty < 1:
+        await message.answer("Минимум 1 выполнение.")
+        return
+
+    data = await state.get_data()
+    chat_id = int(data["auto_chat_id"])
+    price = int(data["auto_price"])
+    title = str(data["auto_title"])
+    total = int(price * qty * (1 + CONFIG.platform_fee_percent / 100))
+    user = await DB.get_user(message.from_user.id)
+    if not user or int(user["balance"]) < total:
+        await message.answer(
+            f"💳 Недостаточно средств для одного авто-задания.\n\n"
+            f"Нужно на каждый пост: <b>{T.fmt(total)} {BRAND.currency}</b>\n"
+            f"На балансе: {T.fmt(int(user['balance']) if user else 0)} {BRAND.currency}",
+            reply_markup=back_only(),
+        )
+        await state.clear()
+        return
+
+    await DB.set_setting(f"auto_owner:{chat_id}", str(message.from_user.id))
+    await DB.set_setting(f"auto_title:{chat_id}", title)
+    await DB.set_setting(f"auto_cfg:{chat_id}", f"{price}:{qty}")
+    await DB.set_setting(f"auto:{chat_id}", "1")
+    await state.clear()
+    await message.answer(
+        f"✅ Авто-задания включены для <b>{title}</b>.\n\n"
+        f"Каждый новый пост: {T.fmt(price)} {BRAND.currency} × {qty} "
+        f"(списывается {T.fmt(total)} {BRAND.currency}).",
+        reply_markup=back_only(),
+    )
+
+
+@router.channel_post()
+async def on_channel_post(message: Message, bot: Bot) -> None:
+    """Новый пост в канале → авто-задание на просмотры, если включено."""
+    chat = message.chat
+    if await DB.get_setting(f"auto:{chat.id}") != "1":
+        return
+    cfg = await DB.get_setting(f"auto_cfg:{chat.id}")
+    owner_raw = await DB.get_setting(f"auto_owner:{chat.id}")
+    if not cfg or not owner_raw:
+        return
+    try:
+        price, qty = (int(part) for part in cfg.split(":")[:2])
+        owner_id = int(owner_raw)
+    except ValueError:
+        return
+    if not chat.username:
+        return
+
+    total = int(price * qty * (1 + CONFIG.platform_fee_percent / 100))
+    owner = await DB.get_user(owner_id)
+    if not owner or int(owner["balance"]) < total:
+        await DB.set_setting(f"auto:{chat.id}", "0")
+        try:
+            await bot.send_message(
+                owner_id,
+                f"⚠️ Авто-задания для «{chat.title}» остановлены: недостаточно средств.\n"
+                f"Нужно {T.fmt(total)} {BRAND.currency} на задание.",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return
+
+    link = f"https://t.me/{chat.username}/{message.message_id}"
+    await DB.add_balance(owner_id, -total)
+    await DB.create_task(
+        owner_id=owner_id,
+        kind="post",
+        title=chat.title or chat.username,
+        link=link,
+        chat_id=chat.id,
+        price=price,
+        qty=qty,
+        auto=1,
+    )
+    try:
+        await bot.send_message(
+            owner_id,
+            f"⚙️ Авто-задание создано: {T.fmt(price)} {BRAND.currency} × {qty}\n{link}",
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # ---------------- создание задания ----------------

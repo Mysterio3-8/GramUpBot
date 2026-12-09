@@ -42,15 +42,19 @@ def test_check_limits():
 
 
 def test_topup_rate():
-    # 1 звезда = 1 800 GRAM, пакет 50⭐ = 90 000 GRAM
+    # 1 звезда = 1 800 TRON, пакет 50⭐ = 90 000 TRON
     assert CONFIG.to_rate(50) == 90_000
     assert CONFIG.to_rate(1) == 1_800
-    assert BRAND.currency == "GRAM"
+    assert BRAND.currency == "TRON"
+    # обратный курс с округлением вверх и минимумом в 50 ⭐
+    assert CONFIG.to_stars(90_000) == 50
+    assert CONFIG.to_stars(1_801) == 50
+    assert CONFIG.to_stars(180_000) == 100
 
 
 def test_checks_flow():
     async def scenario():
-        tmp = tempfile.mkdtemp(prefix="GramUp_test_")
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
         db = Database(os.path.join(tmp, "test.db"))
         await db.init()
         await db.ensure_user(1, "owner", "Owner")
@@ -59,10 +63,11 @@ def test_checks_flow():
 
         check_id = await db.create_check(1, 10_000, 2, 5_000, "abc123")
         assert check_id > 0
+        assert await db.checks_sum_today(1) == 10_000
 
         status, amount = await db.claim_check("abc123", 2)
         assert (status, amount) == ("ok", 5_000)
-        assert (await db.get_user(2))["balance"] == 5_000
+        assert (await db.get_user(2))["balance"] == CONFIG.start_bonus + 5_000
 
         status, _ = await db.claim_check("abc123", 2)
         assert status == "already"
@@ -75,7 +80,7 @@ def test_checks_flow():
 
 def test_submission_dedup_and_reward():
     async def scenario():
-        tmp = tempfile.mkdtemp(prefix="GramUp_test_")
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
         db = Database(os.path.join(tmp, "test.db"))
         await db.init()
         await db.ensure_user(10, "advertiser", "Adv")

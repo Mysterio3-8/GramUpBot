@@ -1,4 +1,4 @@
-﻿"""Генератор фирменных ассетов GRAMUP без внешних сервисов.
+"""Генератор фирменных ассетов PR TRON без внешних сервисов.
 
 Создаёт:
   assets/brand/logo.png       — аватар бота 512×512
@@ -135,7 +135,7 @@ def banner() -> Image.Image:
     canvas.alpha_composite(paper_plane(height, 0.55).resize((height, height)), (int(cx - height / 2), 0))
 
     d = ImageDraw.Draw(canvas)
-    d.text((80, 150), "GRAMUP", font=font(96, True), fill=WHITE)
+    d.text((80, 150), "PR TRON", font=font(96, True), fill=WHITE)
     d.text((86, 270), "Продвижение в Telegram без бюджета", font=font(34), fill=(160, 200, 235))
     d.text((86, 330), "Подписки · Просмотры · Реакции · Боты · Буст", font=font(26), fill=CYAN)
     return canvas.convert("RGB")
@@ -192,18 +192,18 @@ def slide(text_main: str, text_sub: str, phase: float, size: int = W) -> Image.I
         w = d.textlength(text, font=f)
         d.text(((size - w) / 2, y), text, font=f, fill=fill)
 
-    center("GRAMUP", int(size * 0.715), f_big, WHITE)
+    center("PR TRON", int(size * 0.715), f_big, WHITE)
     center(text_main, int(size * 0.795), f_mid, CYAN)
     center(text_sub, int(size * 0.862), f_sub, (170, 205, 235))
     return base.convert("RGB")
 
 
 def make_welcome_video() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="GRAMUP_"))
+    tmp = Path(tempfile.mkdtemp(prefix="PRTRON_"))
     slides = [
-        ("Реклама без бюджета", "Зарабатывайте GRAM, выполняя простые задания"),
+        ("Реклама без бюджета", "Зарабатывайте TRON, выполняя простые задания"),
         ("Подписки · Просмотры", "Реакции · Боты · Буст"),
-        ("Вкладывайте GRAM", "в продвижение своих каналов и групп"),
+        ("Вкладывайте TRON", "в продвижение своих каналов и групп"),
     ]
     fps = 25
     per_slide = 2.0

@@ -1,57 +1,74 @@
 ﻿# Регистрация бота и оформление профиля
 
-## 1. Создание
+## 1. Данные бота
 
-1. Откройте [@BotFather](https://t.me/BotFather) → `/newbot`.
-2. Имя (отображаемое): **GramUp**
-3. Username: **GramUpPromoBot** (или свободный вариант: `GramUpbot`, `GramUp_boost_bot`).
-4. Сохраните токен в `.env` → `BOT_TOKEN`.
+| Параметр | Значение |
+|---|---|
+| Имя (отображаемое) | **PR TRON** |
+| Username | **@PRTronBot** |
+| Bot ID | `9255706521` |
+| Токен | в `.env` → `BOT_TOKEN` (не хранить в репозитории) |
+| Аватар | `assets/brand/logo.png` (1024×1024, BotFather `/setuserpic`) |
+
+Старый тестовый бот `@GramUpPromoBot` (id `9242616750`) больше не используется.
 
 ## 2. Описание (About / Description)
 
 About (короткое, до 120 символов):
 
 ```
-GramUp — продвижение в Telegram без бюджета. Зарабатывайте GRAM за подписки, просмотры и реакции.
+PR TRON — взаимный пиар в Telegram. Зарабатывайте TRON за подписки, просмотры и реакции.
 ```
 
 Description (до 512 символов):
 
 ```
-🌀 GramUp — платформа взаимного продвижения в Telegram.
+🌿 PR TRON — платформа взаимного продвижения в Telegram.
 
-• Зарабатывайте GRAM, выполняя простые задания: подписки, просмотры, реакции, боты, бусты
+• Зарабатывайте TRON, выполняя простые задания: подписки, просмотры, реакции, боты, бусты
 • Рекламируйте свои каналы и группы — платите только за реальных подписчиков
-• Создавайте чеки и делитесь GRAM с подписчиками
-• Пополнение через Telegram Stars, выплаты мгновенные
+• Создавайте чеки и делитесь TRON с подписчиками
+• Пополнение через Telegram Stars, зачисление мгновенное
 
-Поддержка: @GramUpSupport_bot
+Стартовый бонус: 50 000 TRON.
+Поддержка: кнопка «Поддержка» в боте или команда /support
 ```
 
 Команды:
 
 ```
-/start — главное меню
-/menu — вернуться в меню
+start - Главное меню
+menu - Вернуться в меню
+support - Написать в поддержку
 ```
 
 ## 3. Аватар
 
-`assets/brand/logo.png` (512×512), команда `/setuserpic`.
+`assets/brand/logo.png` (пользовательский арт: два белых диалога на зелёном фоне).
+Загружается через BotFather `/setuserpic` или Bot API `setMyPhoto` (если доступно).
 
 ## 4. Приветственная анимация
 
-`assets/brand/welcome.mp4` — `/setwelcomeanimation` (доступно для ботов с подпиской? используйте
-отправку анимации в коде — она уже настроена в `send_welcome`).
+`assets/brand/welcome.mp4` (6 с, 1080×1080) — отправляется кодом в `send_welcome`
+при `/start`. Отдельная настройка в BotFather не нужна.
 
-## 5. Оформление
+## 5. Оформление через Bot API
 
-- `/setdescription` — текст выше.
-- `/setabouttext` — короткое описание.
-- `/setcommands` — команды.
-- Группа бота (команда `/setjoingroups`): разрешить, если используете ОП (force-subscribe).
+Профиль выставляется без BotFather:
+
+```powershell
+$t = "<BOT_TOKEN>"
+$h = @{ "Content-Type" = "application/json; charset=utf-8" }
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyName" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes('{"name":"PR TRON"}'))
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyDescription" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes('{"description":"..."}'))
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyShortDescription" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes('{"short_description":"..."}'))
+Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyCommands" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes('{"commands":[{"command":"start","description":"Главное меню"}]}'))
+```
+
+Кириллица ломается, если отправлять строку без `charset=utf-8` — всегда шлите байтами UTF-8.
 
 ## 6. Продакшн
 
 - Добавьте бота в администраторы рекламируемых каналов — иначе проверка подписки не работает.
+- Для авто-заданий бот должен быть администратором канала с правом публикации.
 - Для ОП добавьте бота в группу администратором.

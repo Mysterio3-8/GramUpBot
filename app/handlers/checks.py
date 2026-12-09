@@ -13,6 +13,7 @@ from ..db import DB
 from ..keyboards import check_menu, verify_menu
 from .. import texts as T
 from ..services import levels
+from ..services.media import answer_card
 
 router = Router()
 
@@ -22,17 +23,24 @@ class CheckState(StatesGroup):
     qty = State()
 
 
-async def _limit_label(user_id: int) -> str:
+async def _limit_state(user_id: int) -> tuple[int | None, int]:
+    """(дневной лимит уровня или None, сколько уже создано чеков за сутки)."""
     user = await DB.get_user(user_id)
     if not user:
-        return "—"
+        return None, 0
     refs = await DB.count_refs(user_id)
     lvl = levels.current_level(int(user["xp"] or 0), refs)
-    if lvl.check_limit is None:
+    return lvl.check_limit, await DB.checks_sum_today(user_id)
+
+
+async def _limit_label(user_id: int) -> str:
+    limit, spent = await _limit_state(user_id)
+    if limit is None:
         return "∞"
-    if lvl.check_limit == 0:
+    if limit == 0:
         return "недоступно"
-    return f"{T.fmt(lvl.check_limit)} {BRAND.currency}/день"
+    left = max(limit - spent, 0)
+    return f"{T.fmt(limit)} {BRAND.currency}/день · осталось {T.fmt(left)}"
 
 
 async def _show_menu(target: Message, user_id: int) -> None:
@@ -41,7 +49,9 @@ async def _show_menu(target: Message, user_id: int) -> None:
         await target.answer(T.CHECK_GATE, reply_markup=verify_menu())
         return
     balance = int(user["balance"])
-    await target.answer(
+    await answer_card(
+        target,
+        "05_checks",
         T.CHECK_MENU.format(
             brand=BRAND.name,
             cur=BRAND.currency,
@@ -73,11 +83,16 @@ async def cb_verify(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "check:create")
 async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
-    user = await DB.get_user(call.from_user.id)
-    refs = await DB.count_refs(call.from_user.id)
-    lvl = levels.current_level(int(user["xp"] or 0), refs)
-    if lvl.check_limit == 0:
+    limit, spent = await _limit_state(call.from_user.id)
+    if limit == 0:
         await call.answer("Чеки недоступны на вашем уровне", show_alert=True)
+        return
+    if limit is not None and spent >= limit:
+        await call.answer(
+            f"Дневной лимит исчерпан: {T.fmt(limit)} {BRAND.currency} за сутки. "
+            "Попробуйте завтра.",
+            show_alert=True,
+        )
         return
     await state.set_state(CheckState.amount)
     await call.message.answer(
@@ -101,11 +116,20 @@ async def process_amount(message: Message, state: FSMContext) -> None:
     if int(user["balance"]) < amount:
         await message.answer(f"Недостаточно средств. На балансе: {T.fmt(int(user['balance']))} {BRAND.currency}")
         return
-    refs = await DB.count_refs(message.from_user.id)
-    lvl = levels.current_level(int(user["xp"] or 0), refs)
-    if lvl.check_limit is not None and amount > lvl.check_limit:
-        await message.answer(f"Лимит вашего уровня — {T.fmt(lvl.check_limit)} {BRAND.currency} в сутки.")
-        return
+    limit, spent = await _limit_state(message.from_user.id)
+    if limit is not None:
+        left = max(limit - spent, 0)
+        if left <= 0:
+            await message.answer(
+                f"Дневной лимит чеков исчерпан: {T.fmt(limit)} {BRAND.currency} за сутки. Попробуйте завтра."
+            )
+            return
+        if amount > left:
+            await message.answer(
+                f"За сутки можно создать чеков на {T.fmt(limit)} {BRAND.currency}.\n"
+                f"Осталось: {T.fmt(left)} {BRAND.currency}."
+            )
+            return
     await state.update_data(amount=amount)
     await state.set_state(CheckState.qty)
     await message.answer("На сколько человек разделить чек? Например: 10")

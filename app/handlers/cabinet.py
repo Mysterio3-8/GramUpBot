@@ -24,6 +24,7 @@ from ..keyboards import (
 )
 from .. import texts as T
 from ..services import levels
+from ..services.media import answer_card
 from ..services.tasks import credit_topup
 
 router = Router()
@@ -52,12 +53,14 @@ async def cabinet_text(user_id: int) -> str:
 
 @router.message(F.text == "👤 Мой кабинет")
 async def txt_cabinet(message: Message) -> None:
-    await message.answer(await cabinet_text(message.from_user.id), reply_markup=cabinet_menu())
+    await answer_card(message, "04_account", await cabinet_text(message.from_user.id), reply_markup=cabinet_menu())
 
 
 @router.callback_query(F.data == "cab:menu")
 async def cb_cabinet(call: CallbackQuery) -> None:
-    await call.message.answer(await cabinet_text(call.from_user.id), reply_markup=cabinet_menu())
+    await answer_card(
+        call.message, "04_account", await cabinet_text(call.from_user.id), reply_markup=cabinet_menu()
+    )
     await call.answer()
 
 
@@ -68,7 +71,9 @@ async def cb_ref(call: CallbackQuery) -> None:
     level = levels.current_level(int(user["xp"] or 0), refs)
     link = f"https://t.me/{CONFIG.username}?start=ref_{call.from_user.id}"
     earned = await DB.refs_total_earned(call.from_user.id)
-    await call.message.answer(
+    await answer_card(
+        call.message,
+        "06_referral",
         T.REFERRAL.format(
             brand=BRAND.name,
             cur=BRAND.currency,
@@ -89,7 +94,9 @@ async def cb_levels(call: CallbackQuery) -> None:
     refs = await DB.count_refs(call.from_user.id)
     user = await DB.get_user(call.from_user.id)
     level, _, _, label = levels.progress(int(user["xp"] or 0), refs)
-    await call.message.answer(
+    await answer_card(
+        call.message,
+        "07_levels",
         T.LEVELS_INFO.format(
             level_icon=level.icon,
             level=level.title,
@@ -179,7 +186,7 @@ async def cb_notify_toggle(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "cab:topup")
 async def cb_topup(call: CallbackQuery) -> None:
-    rate = int(100_000 / CONFIG.stars_per_100k)
+    rate = CONFIG.tron_per_star
     await call.message.answer(
         T.TOPUP_MENU.format(
             cur=BRAND.currency,
@@ -187,7 +194,7 @@ async def cb_topup(call: CallbackQuery) -> None:
             min_stars=CONFIG.min_topup_stars,
             manager=BRAND.manager,
         ),
-        reply_markup=topup_menu(CONFIG.stars_per_100k),
+        reply_markup=topup_menu(CONFIG.tron_per_star),
     )
     await call.answer()
 
@@ -216,7 +223,7 @@ async def process_custom_amount(message: Message, state: FSMContext, bot: Bot) -
     except ValueError:
         await message.answer("Введите число.")
         return
-    stars = max(CONFIG.min_topup_stars, round(amount * CONFIG.stars_per_100k / 100_000))
+    stars = CONFIG.to_stars(amount)
     await state.clear()
     await _send_invoice(bot, message.chat.id, message.from_user.id, stars)
 

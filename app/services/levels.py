@@ -1,4 +1,4 @@
-﻿"""Уровневая система GramUp.
+﻿"""Уровневая система PR TRON.
 
 Уровни дают лимит на создание чеков и повышенный реферальный процент.
 Названия свои (космическая тема бренда), механика как у оригинала.
@@ -16,7 +16,7 @@ class Level:
     xp_min: int
     xp_max: int | None       # None = без верхней границы
     refs_required: int        # альтернативное условие входа
-    check_limit: int | None   # GRAM в сутки, None = без лимита
+    check_limit: int | None   # TRON в сутки, None = без лимита
     ref_topup_pct: float
     ref_task_pct: float
 

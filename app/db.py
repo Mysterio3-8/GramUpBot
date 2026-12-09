@@ -1,6 +1,6 @@
 """Слой данных: SQLite через aiosqlite.
 
-Схема повторяет предметную область PR GRAM:
+Схема повторяет предметную область PR TRON:
 пользователи, задания, выполнения, чеки, пополнения, обязательные подписки.
 """
 from __future__ import annotations
@@ -105,6 +105,14 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS grants (
+    user_id    INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    amount     INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, kind)
+);
 """
 
 
@@ -158,8 +166,13 @@ class Database:
                 if not await cur.fetchone():
                     ref_id = None
             await db.execute(
-                "INSERT INTO users(id, username, first_name, ref_id, created_at) VALUES(?,?,?,?,?)",
-                (user_id, username, first_name, ref_id, now()),
+                "INSERT INTO users(id, username, first_name, ref_id, balance, created_at)"
+                " VALUES(?,?,?,?,?,?)",
+                (user_id, username, first_name, ref_id, CONFIG.start_bonus, now()),
+            )
+            await db.execute(
+                "INSERT OR IGNORE INTO grants(user_id, kind, amount, created_at) VALUES(?,?,?,?)",
+                (user_id, "start", CONFIG.start_bonus, now()),
             )
             await db.commit()
             cur = await db.execute("SELECT * FROM users WHERE id=?", (user_id,))
@@ -180,6 +193,29 @@ class Database:
         try:
             await db.execute("UPDATE users SET xp = xp + ? WHERE id=?", (amount, user_id))
             await db.commit()
+        finally:
+            await db.close()
+
+    async def grant_to_all(self, kind: str, amount: int) -> int:
+        """Начислить всем пользователям бонус kind один раз. Возвращает число начислений."""
+        db = await self._connect()
+        try:
+            cur = await db.execute("SELECT id FROM users")
+            ids = [int(r["id"]) for r in await cur.fetchall()]
+            granted = 0
+            for uid in ids:
+                cur = await db.execute(
+                    "INSERT OR IGNORE INTO grants(user_id, kind, amount, created_at)"
+                    " VALUES(?,?,?,?)",
+                    (uid, kind, amount, now()),
+                )
+                if cur.rowcount > 0:
+                    await db.execute(
+                        "UPDATE users SET balance = balance + ? WHERE id=?", (amount, uid)
+                    )
+                    granted += 1
+            await db.commit()
+            return granted
         finally:
             await db.close()
 
@@ -410,6 +446,19 @@ class Database:
         finally:
             await db.close()
 
+    async def checks_sum_today(self, owner_id: int) -> int:
+        """Сумма чеков, созданных владельцем за последние сутки."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT COALESCE(SUM(amount),0) FROM checks WHERE owner_id=? AND created_at>=?",
+                (owner_id, now() - 86_400),
+            )
+            row = await cur.fetchone()
+            return int(row[0] or 0)
+        finally:
+            await db.close()
+
     async def get_check_by_code(self, code: str) -> aiosqlite.Row | None:
         db = await self._connect()
         try:
@@ -522,6 +571,18 @@ class Database:
             cur = await db.execute("SELECT value FROM settings WHERE key=?", (key,))
             row = await cur.fetchone()
             return row["value"] if row else None
+        finally:
+            await db.close()
+
+    async def settings_prefix(self, prefix: str) -> list[aiosqlite.Row]:
+        """Все настройки с ключом, начинающимся на prefix."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT key, value FROM settings WHERE key LIKE ? ORDER BY key",
+                (prefix.replace("%", "") + "%",),
+            )
+            return list(await cur.fetchall())
         finally:
             await db.close()
 

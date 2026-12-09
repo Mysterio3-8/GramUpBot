@@ -1,4 +1,4 @@
-﻿"""Точка входа GramUp."""
+﻿"""Точка входа PR TRON."""
 from __future__ import annotations
 
 import asyncio
@@ -11,10 +11,10 @@ from aiogram.fsm.storage.memory import MemoryStorage
 
 from .config import BRAND, CONFIG
 from .db import DB
-from .handlers import admin, advertise, cabinet, checks, earn, forced_sub, start
+from .handlers import admin, advertise, cabinet, checks, earn, forced_sub, start, support
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-log = logging.getLogger("GramUp")
+log = logging.getLogger("PRTron")
 
 
 async def main() -> None:
@@ -22,6 +22,9 @@ async def main() -> None:
         raise SystemExit("BOT_TOKEN не задан. Скопируйте .env.example в .env и заполните.")
 
     await DB.init()
+    granted = await DB.grant_to_all("start", CONFIG.start_bonus)
+    if granted:
+        log.info("Стартовый бонус %s %s начислен %s пользователям", CONFIG.start_bonus, BRAND.currency, granted)
 
     bot = Bot(
         token=CONFIG.token,
@@ -37,6 +40,7 @@ async def main() -> None:
     dp.include_router(cabinet.router)
     dp.include_router(checks.router)
     dp.include_router(forced_sub.router)
+    dp.include_router(support.router)
 
     me = await bot.me()
     log.info("Запущен @%s (%s) · валюта %s", me.username, BRAND.name, BRAND.currency)

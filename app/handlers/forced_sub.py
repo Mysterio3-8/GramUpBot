@@ -16,6 +16,7 @@ from aiogram.types import (
 from ..db import DB
 from ..keyboards import forced_sub_menu
 from .. import texts as T
+from ..services.media import answer_card
 from ..services.tasks import is_subscribed
 
 router = Router()
@@ -24,16 +25,18 @@ log = logging.getLogger(__name__)
 
 @router.message(F.text == "🔐 ОП (Проверка подписки)")
 async def txt_force_sub(message: Message) -> None:
-    await message.answer(T.FORCED_SUB_INTRO, reply_markup=forced_sub_menu())
+    await answer_card(message, "09_subscription", T.FORCED_SUB_INTRO, reply_markup=forced_sub_menu())
 
 
 @router.callback_query(F.data == "fs:manage")
 async def cb_manage(call: CallbackQuery) -> None:
     rows = await DB.list_force_subs(call.from_user.id)
     if not rows:
-        await call.message.answer(
+        await answer_card(
+            call.message,
+            "12_empty",
             "У вас пока нет групп с проверкой подписки.\n\n"
-            "Добавьте бота в группу кнопкой «Добавить бота» — и он появится здесь."
+            "Добавьте бота в группу кнопкой «Добавить бота» — и он появится здесь.",
         )
         await call.answer()
         return

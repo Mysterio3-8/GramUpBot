@@ -109,11 +109,14 @@ def cabinet_menu() -> InlineKeyboardMarkup:
     )
 
 
-def topup_menu(rate: int) -> InlineKeyboardMarkup:
-    packs = [(50, 90_000), (100, 180_000), (250, 450_000), (750, 1_350_000), (1499, 2_700_000), (2499, 4_500_000)]
+def topup_menu(tron_per_star: int) -> InlineKeyboardMarkup:
+    packs = (50, 100, 250, 750, 1499, 2499)
     rows = [
-        [InlineKeyboardButton(text=f"{fmt(amount)} {BRAND.currency} = {stars}⭐️", callback_data=f"topup:pack:{stars}")]
-        for stars, amount in packs
+        [InlineKeyboardButton(
+            text=f"{fmt(stars * tron_per_star)} {BRAND.currency} = {stars}⭐️",
+            callback_data=f"topup:pack:{stars}",
+        )]
+        for stars in packs
     ]
     rows.append([InlineKeyboardButton(text="✏️ Другая сумма", callback_data="topup:custom")])
     rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")])
@@ -204,9 +207,10 @@ def links_menu() -> InlineKeyboardMarkup:
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
-            [InlineKeyboardButton(text="📰 Новости", url=f"https://t.me/{BRAND.news.lstrip('@')}")],
-            [InlineKeyboardButton(text="🤝 Менеджер", url=f"https://t.me/{BRAND.manager.lstrip('@')}")],
+            [InlineKeyboardButton(text="💬 Поддержка", callback_data="support:write")],
+            [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
+            [InlineKeyboardButton(text="📜 Правила", callback_data="info:rules")],
+            [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
             [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
         ]
     )
