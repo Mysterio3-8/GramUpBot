@@ -257,7 +257,7 @@ async def on_paid(message: Message, bot: Bot) -> None:
         await message.answer("Платёж получен, но счёт не найден. Напишите в поддержку " + BRAND.support)
         return
     stars = int(row["stars"])
-    await credit_topup(int(row["user_id"]), stars)
+    await credit_topup(int(row["user_id"]), stars, bot)
     await message.answer(
         f"✅ Баланс пополнен на <b>{T.fmt(int(row['amount']))} {BRAND.currency}</b>\n"
         f"Оплачено: {stars} ⭐️",

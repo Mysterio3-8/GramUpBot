@@ -170,7 +170,7 @@ async def cb_approve(call: CallbackQuery, bot: Bot) -> None:
     if not row:
         await call.answer("Заявка уже обработана", show_alert=True)
         return
-    await task_service.pay_reward(int(user_id), int(row["reward"]), task["kind"])
+    await task_service.pay_reward(int(user_id), int(row["reward"]), task["kind"], bot)
     await call.message.edit_text(call.message.text + "\n\n✅ Подтверждено")
     try:
         await bot.send_message(int(user_id), T.TASK_DONE.format(price=T.fmt(int(row['reward'])), cur=BRAND.currency))

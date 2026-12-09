@@ -105,7 +105,7 @@ async def cb_check(call: CallbackQuery, bot: Bot) -> None:
             return
         await DB.add_submission(task_id, call.from_user.id, price, "confirmed")
         await DB.confirm_submission(task_id, call.from_user.id)
-        await task_service.pay_reward(call.from_user.id, price, "subscribe")
+        await task_service.pay_reward(call.from_user.id, price, "subscribe", bot)
         await call.answer("Готово!")
         await call.message.answer(T.TASK_DONE.format(price=T.fmt(price), cur=BRAND.currency))
         return
@@ -113,7 +113,7 @@ async def cb_check(call: CallbackQuery, bot: Bot) -> None:
     if kind == "post":
         await DB.add_submission(task_id, call.from_user.id, price, "confirmed")
         await DB.confirm_submission(task_id, call.from_user.id)
-        await task_service.pay_reward(call.from_user.id, price, "view")
+        await task_service.pay_reward(call.from_user.id, price, "view", bot)
         await call.answer("Готово!")
         await call.message.answer(T.TASK_DONE.format(price=T.fmt(price), cur=BRAND.currency))
         return
