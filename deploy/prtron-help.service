@@ -1,0 +1,14 @@
+[Unit]
+Description=PR TRON help bot (@PRTronHelpBot)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/gramup-bot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/gramup-bot/.venv/bin/python -m app.help_bot
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

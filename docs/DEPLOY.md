@@ -97,6 +97,41 @@ WantedBy=multi-user.target
 systemctl daemon-reload && systemctl enable --now gramup-bot
 ```
 
+Бот поддержки `@PRTronHelpBot` живёт отдельным процессом из того же кода:
+
+```ini
+# /etc/systemd/system/prtron-help.service
+[Unit]
+Description=PR TRON help bot (@PRTronHelpBot)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/gramup-bot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/gramup-bot/.venv/bin/python -m app.help_bot
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl daemon-reload && systemctl enable --now prtron-help
+```
+
+В `.env` для него нужен `HELP_BOT_TOKEN` и `HELP_BOT_USERNAME=PRTronHelpBot`.
+
+## Наполнение данными
+
+```bash
+ssh root@94.228.169.126 "cd /opt/gramup-bot && .venv/bin/python -m tools.seed_demo"
+```
+
+Скрипт идемпотентный: выдаёт владельцу 1 000 000 TRON и создаёт три реальных задания
+(основной бот, бот поддержки, пост в канале новостей).
+
 ## Бэкап базы
 
 ```bash
