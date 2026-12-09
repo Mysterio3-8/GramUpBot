@@ -71,7 +71,14 @@ async def process_help(message: Message, state: FSMContext, bot: Bot) -> None:
         await message.answer("Пришлите текстовое сообщение.")
         return
     await state.clear()
+    delivered = await _forward_to_admins(message, bot)
+    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
 
+
+async def _forward_to_admins(message: Message, bot: Bot) -> int:
+    text = (message.text or "").strip()
+    if not text:
+        return 0
     user = message.from_user
     who = f"@{user.username}" if user.username else (user.full_name or str(user.id))
     body = (
@@ -88,13 +95,11 @@ async def process_help(message: Message, state: FSMContext, bot: Bot) -> None:
             delivered += 1
         except Exception:  # noqa: BLE001
             log.warning("support message to %s failed", admin_id)
-    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
+    return delivered
 
 
-@router.message(F.reply_to_message)
+@router.message(F.reply_to_message & F.from_user.id.in_(list(CONFIG.admin_ids)))
 async def admin_reply(message: Message, bot: Bot) -> None:
-    if message.from_user.id not in CONFIG.admin_ids:
-        return
     reply = message.reply_to_message
     if reply is None:
         return
@@ -113,6 +118,13 @@ async def admin_reply(message: Message, bot: Bot) -> None:
         await message.answer("✅ Ответ отправлен пользователю.")
     except Exception:  # noqa: BLE001
         await message.answer("⚠️ Не удалось отправить: пользователь заблокировал бота.")
+
+
+@router.message(F.text & ~F.text.startswith("/") & ~F.from_user.id.in_(list(CONFIG.admin_ids)))
+async def any_text(message: Message, bot: Bot) -> None:
+    """Любой текст без команды — сразу обращение в поддержку."""
+    delivered = await _forward_to_admins(message, bot)
+    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
 
 
 async def main() -> None:
