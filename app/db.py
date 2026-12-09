@@ -113,6 +113,14 @@ CREATE TABLE IF NOT EXISTS grants (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, kind)
 );
+
+CREATE TABLE IF NOT EXISTS support_msgs (
+    admin_id   INTEGER NOT NULL,
+    msg_id     INTEGER NOT NULL,
+    user_id    INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (admin_id, msg_id)
+);
 """
 
 
@@ -597,6 +605,32 @@ class Database:
                 (key, str(current + delta)),
             )
             await db.commit()
+        finally:
+            await db.close()
+
+    # ---------- поддержка ----------
+
+    async def save_support_msg(self, admin_id: int, msg_id: int, user_id: int) -> None:
+        db = await self._connect()
+        try:
+            await db.execute(
+                "INSERT OR REPLACE INTO support_msgs(admin_id, msg_id, user_id, created_at)"
+                " VALUES(?,?,?,?)",
+                (admin_id, msg_id, user_id, now()),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def support_user(self, admin_id: int, msg_id: int) -> int | None:
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT user_id FROM support_msgs WHERE admin_id=? AND msg_id=?",
+                (admin_id, msg_id),
+            )
+            row = await cur.fetchone()
+            return int(row["user_id"]) if row else None
         finally:
             await db.close()
 

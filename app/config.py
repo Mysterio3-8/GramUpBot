@@ -46,9 +46,10 @@ class Brand:
     currency: str = os.getenv("BRAND_CURRENCY", "TRON")
     currency_full: str = os.getenv("BRAND_CURRENCY_FULL", "PR TRON")
     tagline: str = os.getenv("BRAND_TAGLINE", "Продвижение в Telegram без бюджета")
-    support: str = os.getenv("BRAND_SUPPORT", "@PRTronSupport_bot")
+    support: str = os.getenv("BRAND_SUPPORT", "@PRTronHelpBot")
     news: str = os.getenv("BRAND_NEWS", "@PRTronNews")
-    manager: str = os.getenv("BRAND_MANAGER", "@PRTronManager")
+    news_link: str = os.getenv("BRAND_NEWS_LINK", "https://t.me/+_NtsWwPHQaIzYzEy")
+    manager: str = os.getenv("BRAND_MANAGER", "@PRTronHelpBot")
     color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
 
 
@@ -56,6 +57,8 @@ class Brand:
 class Config:
     token: str = os.getenv("BOT_TOKEN", "")
     username: str = os.getenv("BOT_USERNAME", "PRTronBot")
+    help_token: str = os.getenv("HELP_BOT_TOKEN", "")
+    help_username: str = os.getenv("HELP_BOT_USERNAME", "PRTronHelpBot")
     admin_ids: tuple[int, ...] = field(default_factory=lambda: _ids(os.getenv("ADMIN_IDS", "")))
     db_path: Path = DATA_DIR / "app.db"
     brand: Brand = field(default_factory=Brand)

@@ -11,6 +11,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from ..config import BRAND, CONFIG
+from ..db import DB
 from .. import texts as T
 
 router = Router()
@@ -52,8 +53,34 @@ async def process_support(message: Message, state: FSMContext, bot: Bot) -> None
     delivered = 0
     for admin_id in CONFIG.admin_ids:
         try:
-            await bot.send_message(admin_id, body)
+            sent = await bot.send_message(admin_id, body)
+            await DB.save_support_msg(admin_id, sent.message_id, user.id)
             delivered += 1
         except Exception:  # noqa: BLE001
             log.warning("support message to %s failed", admin_id)
     await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
+
+
+@router.message(F.reply_to_message)
+async def admin_reply(message: Message, bot: Bot) -> None:
+    """Админ отвечает реплаем на обращение — ответ уходит пользователю."""
+    if message.from_user.id not in CONFIG.admin_ids:
+        return
+    reply = message.reply_to_message
+    if reply is None:
+        return
+    user_id = await DB.support_user(message.from_user.id, reply.message_id)
+    if not user_id:
+        return
+    body = (message.text or message.caption or "").strip()
+    if not body:
+        await message.answer("Пришлите текстовый ответ.")
+        return
+    try:
+        await bot.send_message(
+            user_id,
+            f"💬 <b>Ответ поддержки {BRAND.name}</b>\n\n{html.escape(body)}",
+        )
+        await message.answer("✅ Ответ отправлен пользователю.")
+    except Exception:  # noqa: BLE001
+        await message.answer("⚠️ Не удалось отправить: пользователь заблокировал бота.")

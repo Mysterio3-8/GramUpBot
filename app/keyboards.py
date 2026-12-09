@@ -203,11 +203,12 @@ def forced_sub_menu() -> InlineKeyboardMarkup:
 
 
 def links_menu() -> InlineKeyboardMarkup:
-    from .config import CONFIG
+    from .config import BRAND, CONFIG
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Поддержка", callback_data="support:write")],
+            [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
+            [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
             [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
             [InlineKeyboardButton(text="📜 Правила", callback_data="info:rules")],
             [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
