@@ -42,8 +42,9 @@ def test_check_limits():
 
 
 def test_topup_rate():
-    # 50 stars -> 90 000 GRAM при курсе 55 stars / 100k
-    assert CONFIG.to_rate(50) == 90_909
+    # 1 звезда = 1 800 GRAM, пакет 50⭐ = 90 000 GRAM
+    assert CONFIG.to_rate(50) == 90_000
+    assert CONFIG.to_rate(1) == 1_800
     assert BRAND.currency == "GRAM"
 
 

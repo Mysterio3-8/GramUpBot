@@ -62,6 +62,7 @@ class Config:
 
     # Экономика
     stars_per_100k: int = int(os.getenv("STARS_PER_100K", "55"))  # сколько Stars за 100 000 GRAM
+    gram_per_star: int = int(os.getenv("GRAM_PER_STAR", "1800"))  # курс пополнения: GRAM за 1 ⭐
     min_topup_stars: int = int(os.getenv("MIN_TOPUP_STARS", "50"))
     subscribe_hold_days: int = int(os.getenv("SUBSCRIBE_HOLD_DAYS", "7"))
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))
@@ -74,8 +75,8 @@ class Config:
         return bool(self.token)
 
     def to_rate(self, stars: int) -> int:
-        """Сколько GRAM даёт N Stars."""
-        return int(stars * 100_000 / self.stars_per_100k)
+        """Сколько GRAM даёт N Stars (курс GRAM_PER_STAR)."""
+        return int(stars * self.gram_per_star)
 
 
 CONFIG = Config()
