@@ -67,6 +67,17 @@ Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyCommand
 
 Кириллица ломается, если отправлять строку без `charset=utf-8` — всегда шлите байтами UTF-8.
 
+Аватар ставится методом `setMyProfilePhoto` (multipart, JPG):
+
+```powershell
+$t = "<BOT_TOKEN>"
+curl.exe -s -X POST "https://api.telegram.org/bot$t/setMyProfilePhoto" `
+  -F "photo=<photo.json;type=application/json" `
+  -F "avatar=@avatar.jpg;type=image/jpeg"
+```
+
+`photo.json` = `{"type":"static","photo":"attach://avatar"}`. Так оформлен `@PRTronHelpBot`.
+
 ## 6. Бот поддержки
 
 | Параметр | Значение |
@@ -76,6 +87,7 @@ Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$t/setMyCommand
 | Bot ID | `9299494919` |
 | Токен | `.env` → `HELP_BOT_TOKEN` |
 | Процесс | systemd `prtron-help.service` (`python -m app.help_bot`) |
+| Аватар | выставлен через Bot API `setMyProfilePhoto` (`assets/brand/logo.png` → JPG 1024×1024) |
 
 Логика: пользователь пишет обращение → оно уходит всем `ADMIN_IDS`; админ отвечает
 **реплаем** на это сообщение → ответ возвращается пользователю. Соответствие
