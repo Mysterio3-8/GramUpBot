@@ -44,8 +44,8 @@ support - Написать в поддержку
 
 ## 3. Аватар
 
-`assets/brand/logo.png` (пользовательский арт: два белых диалога на зелёном фоне).
-Загружается через BotFather `/setuserpic` или Bot API `setMyPhoto` (если доступно).
+`assets/brand/logo.png` (монета с изумрудным треугольником для основного бота).
+Загружается через BotFather `/setuserpic` или Bot API `setMyProfilePhoto` (см. ниже).
 
 ## 4. Приветственная анимация
 
@@ -87,7 +87,7 @@ curl.exe -s -X POST "https://api.telegram.org/bot$t/setMyProfilePhoto" `
 | Bot ID | `9299494919` |
 | Токен | `.env` → `HELP_BOT_TOKEN` |
 | Процесс | systemd `prtron-help.service` (`python -m app.help_bot`) |
-| Аватар | выставлен через Bot API `setMyProfilePhoto` (`assets/brand/logo.png` → JPG 1024×1024) |
+| Аватар | настраивается отдельно; новый `assets/brand/logo.png` предназначен для основного бота |
 
 Логика: пользователь пишет обращение → оно уходит всем `ADMIN_IDS`; админ отвечает
 **реплаем** на это сообщение → ответ возвращается пользователю. Соответствие

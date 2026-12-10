@@ -47,6 +47,49 @@ ssh root@94.228.169.126 "cd /opt/gramup-bot && echo '$b64' | base64 -d > .env &&
 `-Encoding UTF8` обязателен: иначе кириллица в `.env` приедет мусором
 (`РџСЂРѕРґРІРёР¶РµРЅРёРµ…`).
 
+## Выкладка ветки `brand/emerald-coin` без слияния в `main`
+
+Запускайте команды **в уже открытой SSH-сессии на сервере PR TRON**.
+Ветка обновляет только фирменные файлы и документацию. Команды не трогают
+`.env`, SQLite или локальную ветку `main`. Они останавливаются, если есть
+незакоммиченные правки или обнаружены изменения за пределами ассетов и документации.
+
+```bash
+(
+  set -e
+  cd /opt/gramup-bot
+  systemctl is-active --quiet gramup-bot.service
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "Есть локальные изменения, выкладка остановлена." >&2
+    exit 1
+  fi
+  previous=$(git rev-parse HEAD)
+  git fetch --no-tags origin refs/heads/brand/emerald-coin
+  target=$(git rev-parse FETCH_HEAD)
+  git merge-base --is-ancestor "$previous" "$target"
+  if git diff --name-only "$previous" "$target" |
+    grep -Ev '^(assets/brand/|docs/|README\.md$|tools/make_assets\.py$)' |
+    grep -q .; then
+    echo "В диапазоне есть изменения кода; сверить версии перед выкладкой." >&2
+    exit 1
+  fi
+  printf 'Для отката сохраните SHA: %s\n' "$previous"
+  git switch --detach "$target"
+  git rev-parse HEAD
+  systemctl is-active gramup-bot.service
+)
+```
+
+Перезапуск для этой ветки не нужен: бот читает карточки и клипы с диска при
+каждой отправке. После переключения открыть @PRTronBot, отправить `/start` и
+нажать «Заработать», чтобы увидеть новую монету в обоих местах. Аватар
+меняется отдельно, см. [BOTFATHER.md](BOTFATHER.md). Для отката при чистом
+дереве: `git switch --detach <сохранённый SHA>`.
+
+**Статус (2026-12-10, Dot):** ассеты проверены локально, все 8 тестов прошли;
+выкладка не подтверждена. Прямой SSH из облака недоступен, автоматического
+деплоя в GitHub нет.
+
 ## Проверка
 
 ```bash

@@ -1,246 +1,178 @@
-"""Генератор фирменных ассетов PR TRON без внешних сервисов.
+"""Render PR TRON assets from the user-approved emerald coin (Pillow + ffmpeg)."""
 
-Создаёт:
-  assets/brand/logo.png       — аватар бота 512×512
-  assets/brand/banner.png     — обложка 1280×480
-  assets/brand/welcome.mp4    — анимация приветствия 1080×1080, 6 с
-  assets/brand/welcome.gif    — короткая GIF-версия (3 с)
-
-Запуск:  python tools/make_assets.py
-"""
 from __future__ import annotations
 
-import math
+import os
 import shutil
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-BASE = Path(__file__).resolve().parent.parent
-OUT = BASE / "assets" / "brand"
-OUT.mkdir(parents=True, exist_ok=True)
+OUT = Path(__file__).resolve().parents[1] / "assets" / "brand"
+DARK = (3, 10, 9)
+WHITE = "#F2FFF9"
+MINT = "#5AFFC4"
+MUTED = "#B8D3C9"
+LANCZOS = Image.Resampling.LANCZOS
 
-W = H = 1080
-CYAN = (34, 211, 238)
-VIOLET = (124, 58, 237)
-NAVY = (7, 11, 24)
-NAVY_2 = (11, 18, 38)
-WHITE = (236, 245, 255)
-
-FONT_BOLD = Path("C:/Windows/Fonts/segoeuib.ttf")
-FONT_REG = Path("C:/Windows/Fonts/segoeui.ttf")
-
-
-def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
-    path = FONT_BOLD if bold else FONT_REG
-    if path.exists():
-        return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default(size)
-
-
-def radial_bg(size: int = W) -> Image.Image:
-    """Тёмный радиальный градиент с холодным свечением в центре."""
-    img = Image.new("RGB", (size, size), NAVY)
-    px = img.load()
-    cx = cy = size / 2
-    maxd = math.hypot(cx, cy)
-    for y in range(size):
-        for x in range(size):
-            d = math.hypot(x - cx, y - cy) / maxd
-            t = max(0.0, 1.0 - d) ** 2
-            r = int(NAVY[0] + (NAVY_2[0] - NAVY[0]) * t + 8 * t)
-            g = int(NAVY[1] + (NAVY_2[1] - NAVY[1]) * t + 24 * t)
-            b = int(NAVY[2] + (NAVY_2[2] - NAVY[2]) * t + 42 * t)
-            px[x, y] = (min(r, 255), min(g, 255), min(b, 255))
-    return img
+CARDS = (
+    ("01_welcome", "PR TRON", "Выполняй задания. Продвигай свой канал."),
+    ("02_earn", "Заработать", "Выполняй задания и получай баллы"),
+    ("03_promote", "Продвижение", "Создай задание для своего канала"),
+    ("04_account", "Мой кабинет", "Баланс, уровень и настройки"),
+    ("05_checks", "Чеки PR TRON", "Поделись баллами"),
+    ("06_referral", "Пригласи друга", "Поделись своей ссылкой"),
+    ("07_levels", "Уровни", "Твой прогресс в PR TRON"),
+    ("08_rules", "Правила PR TRON", ""),
+    ("09_subscription", "Проверка подписки", "Подпишись, чтобы получить доступ"),
+    ("10_statistics", "Статистика PR TRON", ""),
+    ("11_support", "Поддержка", "Есть вопрос? Напиши нам"),
+    ("12_empty", "Пока здесь пусто", ""),
+)
 
 
-def glow_arc(size: int, radius: int, width: int, start: float, end: float,
-             color: tuple[int, int, int], alpha: int = 255) -> Image.Image:
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    cx = cy = size / 2
-    box = (cx - radius, cy - radius, cx + radius, cy + radius)
-    d.arc(box, start=start, end=end, fill=color + (alpha,), width=width)
-    return layer
+@lru_cache(maxsize=64)
+def font(size: int, bold: bool) -> ImageFont.FreeTypeFont:
+    env = os.getenv("PRTRON_FONT_BOLD" if bold else "PRTRON_FONT_REGULAR")
+    name = "NotoSans-Bold.ttf" if bold else "NotoSans-Regular.ttf"
+    return ImageFont.truetype(env or name, size)
 
 
-def paper_plane(size: int, scale: float = 1.0, color: tuple[int, int, int] = WHITE) -> Image.Image:
-    """Знак: стилизованный бумажный самолётик внутри кольца."""
-    layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    cx = cy = size / 2
-    s = size * 0.28 * scale
-    pts = [
-        (cx - s * 1.05, cy + s * 0.55),
-        (cx + s * 1.15, cy - s * 0.55),
-        (cx + s * 0.12, cy + s * 0.68),
-        (cx - s * 0.02, cy + s * 0.06),
-    ]
-    d.polygon(pts, fill=color + (255,))
-    # внутренняя складка
-    d.polygon(
-        [(cx - s * 1.05, cy + s * 0.55), (cx - s * 0.02, cy + s * 0.06), (cx + s * 0.12, cy + s * 0.68)],
-        fill=(150, 225, 255, 255),
+def label(im, content, x, y, size, *, bold=False, fill=WHITE, max_width=None, left=False):
+    if not content:
+        return
+    while max_width and font(size, bold).getlength(content) > max_width:
+        size -= 1
+    ImageDraw.Draw(im).text(
+        (x, y), content, font=font(size, bold), fill=fill, anchor="lm" if left else "mm"
     )
-    return layer
 
 
-def logo(size: int = 512) -> Image.Image:
-    base = radial_bg(size).convert("RGBA")
-    halo = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    d = ImageDraw.Draw(halo)
-    d.ellipse((size * 0.16, size * 0.16, size * 0.84, size * 0.84), fill=CYAN + (60,))
-    halo = halo.filter(ImageFilter.GaussianBlur(size * 0.09))
-    base = Image.alpha_composite(base, halo)
-
-    ring = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    ring = Image.alpha_composite(ring, glow_arc(size, int(size * 0.33), int(size * 0.022), 0, 140, VIOLET))
-    ring = Image.alpha_composite(ring, glow_arc(size, int(size * 0.33), int(size * 0.022), 180, 320, CYAN))
-    ring = Image.alpha_composite(ring, glow_arc(size, int(size * 0.39), max(1, int(size * 0.006)), 0, 360, CYAN, 70))
-    base = Image.alpha_composite(base, ring.filter(ImageFilter.GaussianBlur(1)))
-
-    shadow = paper_plane(size, 1.0, CYAN)
-    base = Image.alpha_composite(base, shadow.filter(ImageFilter.GaussianBlur(size * 0.02)))
-
-    plane = paper_plane(size, 1.0)
-    base = Image.alpha_composite(base, plane)
-    return base.convert("RGB")
-
-
-def banner() -> Image.Image:
-    width, height = 1280, 480
-    img = Image.new("RGB", (width, height), NAVY)
-    px = img.load()
-    for y in range(height):
-        for x in range(width):
-            t = (x / width) * 0.6 + (1 - y / height) * 0.4
-            px[x, y] = (
-                int(NAVY[0] + (VIOLET[0] - NAVY[0]) * t * 0.35),
-                int(NAVY[1] + (CYAN[1] - NAVY[1]) * t * 0.25),
-                int(NAVY[2] + (CYAN[2] - NAVY[2]) * t * 0.35),
-            )
-    canvas = img.convert("RGBA")
-
-    # кольца справа
-    rings = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    d = ImageDraw.Draw(rings)
-    cx, cy = width * 0.86, height * 0.5
-    for i, r in enumerate((120, 175, 235)):
-        color = CYAN if i % 2 == 0 else VIOLET
-        d.arc((cx - r, cy - r, cx + r, cy + r), 210, 330, fill=color + (220,), width=3)
-    canvas = Image.alpha_composite(canvas, rings.filter(ImageFilter.GaussianBlur(0.6)))
-    canvas.alpha_composite(paper_plane(height, 0.55).resize((height, height)), (int(cx - height / 2), 0))
-
-    d = ImageDraw.Draw(canvas)
-    d.text((80, 150), "PR TRON", font=font(96, True), fill=WHITE)
-    d.text((86, 270), "Продвижение в Telegram без бюджета", font=font(34), fill=(160, 200, 235))
-    d.text((86, 330), "Подписки · Просмотры · Реакции · Боты · Буст", font=font(26), fill=CYAN)
-    return canvas.convert("RGB")
-
-
-_BG_CACHE: dict[int, Image.Image] = {}
-
-
-def bg_for(size: int) -> Image.Image:
-    if size not in _BG_CACHE:
-        _BG_CACHE[size] = radial_bg(size).convert("RGBA")
-    return _BG_CACHE[size].copy()
-
-
-def slide(text_main: str, text_sub: str, phase: float, size: int = W) -> Image.Image:
-    base = bg_for(size)
-
-    # пульсирующие кольца
-    overlay = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    for i in range(3):
-        r = int(size * (0.22 + 0.09 * i + 0.03 * math.sin(phase * 2 * math.pi + i)))
-        alpha = int(140 - 35 * i)
-        color = CYAN if i % 2 == 0 else VIOLET
-        overlay = Image.alpha_composite(
-            overlay, glow_arc(size, r, max(2, int(size * 0.004)), 0, 360, color, alpha)
-        )
-    overlay = overlay.filter(ImageFilter.GaussianBlur(4))
-    base = Image.alpha_composite(base, overlay)
-
-    # вращающаяся дуга
-    angle = phase * 360
-    arc = glow_arc(size, int(size * 0.33), int(size * 0.012), angle, angle + 120, CYAN, 230)
-    arc = Image.alpha_composite(arc, glow_arc(size, int(size * 0.33), int(size * 0.012), angle + 180, angle + 300, VIOLET, 230))
-    base = Image.alpha_composite(base, arc.filter(ImageFilter.GaussianBlur(2)))
-
-    plane = paper_plane(size, 0.85)
-    base = Image.alpha_composite(base, plane.filter(ImageFilter.GaussianBlur(size * 0.015)))
-    base = Image.alpha_composite(base, plane)
-
-    d = ImageDraw.Draw(base)
-    f_big = font(78, True)
-    f_mid = font(40, True)
-    f_sub = font(30)
-
-    # подложка под текст, чтобы кольца не мешали читаемости
-    band = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    bd = ImageDraw.Draw(band)
-    bd.rectangle((0, int(size * 0.68), size, size), fill=(7, 11, 24, 200))
-    band = band.filter(ImageFilter.GaussianBlur(40))
-    base = Image.alpha_composite(base, band)
-    d = ImageDraw.Draw(base)
-
-    def center(text: str, y: int, f, fill) -> None:
-        w = d.textlength(text, font=f)
-        d.text(((size - w) / 2, y), text, font=f, fill=fill)
-
-    center("PR TRON", int(size * 0.715), f_big, WHITE)
-    center(text_main, int(size * 0.795), f_mid, CYAN)
-    center(text_sub, int(size * 0.862), f_sub, (170, 205, 235))
-    return base.convert("RGB")
-
-
-def make_welcome_video() -> Path:
-    tmp = Path(tempfile.mkdtemp(prefix="PRTRON_"))
-    slides = [
-        ("Реклама без бюджета", "Зарабатывайте TRON, выполняя простые задания"),
-        ("Подписки · Просмотры", "Реакции · Боты · Буст"),
-        ("Вкладывайте TRON", "в продвижение своих каналов и групп"),
+@lru_cache(maxsize=48)
+def feather(size):
+    # Blend the edges of the original black backdrop, not the coin or its mark.
+    ramp = [
+        max(0, min(255, round(255 * min(i, size - 1 - i) / (size * .105))))
+        for i in range(size)
     ]
-    fps = 25
-    per_slide = 2.0
-    total = int(len(slides) * per_slide * fps)
-    idx = 0
-    for s_i, (main, sub) in enumerate(slides):
-        for frame in range(int(per_slide * fps)):
-            phase = frame / (per_slide * fps)
-            img = slide(main, sub, phase)
-            img.save(tmp / f"f{idx:04d}.png")
-            idx += 1
+    first = Image.new("L", (size, 1))
+    first.putdata(ramp)
+    horizontal = first.resize((size, size))
+    return ImageChops.multiply(horizontal, horizontal.transpose(Image.Transpose.TRANSPOSE))
 
-    out = OUT / "welcome.mp4"
-    cmd = [
-        "ffmpeg", "-y", "-loglevel", "error",
-        "-framerate", str(fps), "-i", str(tmp / "f%04d.png"),
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high",
-        "-crf", "20", "-movflags", "+faststart", str(out),
-    ]
-    subprocess.run(cmd, check=True)
 
-    # короткая gif
-    gif = OUT / "welcome.gif"
+def panel(coin, width, height, size, x, y):
+    im = Image.new("RGB", (width, height), DARK)
+    im.paste(coin.resize((size, size), LANCZOS),
+             (round(x - size / 2), round(y - size / 2)), feather(size))
+    return im
+
+
+def square(coin, title, sub, *, size=1080, header="PR TRON", coin_size=550):
+    im = panel(coin, size, size, round(size * coin_size / 1080), size / 2, size * .447)
+    label(im, header, size / 2, size * .128, round(size * .034), bold=True, fill=MINT)
+    label(im, title, size / 2, size * .756, round(size * .075), bold=True, max_width=size * .87)
+    label(im, sub, size / 2, size * .848, round(size * .037), fill=MUTED, max_width=size * .85)
+    return im
+
+
+def save(im, relative):
+    file = OUT / relative
+    file.parent.mkdir(parents=True, exist_ok=True)
+    im.save(file, optimize=True)
+
+
+def sticker(coin, variant):
+    size = 512
+    art = coin.resize((size, size), LANCZOS).convert("RGBA")
+    # Keep a softly feathered round background for Telegram stickers.
+    mask = Image.new("L", art.size)
+    draw = ImageDraw.Draw(mask)
+    for offset in range(34):
+        box = (13 + offset, 13 + offset, 498 - offset, 498 - offset)
+        draw.ellipse(box, fill=round(255 * (offset + 1) / 34))
+    art.putalpha(mask)
+    draw = ImageDraw.Draw(art)
+    if variant == "ray":
+        draw.polygon([(418, 36), (389, 84), (409, 83), (397, 116),
+                      (441, 63), (420, 64)], fill=MINT)
+    if variant == "sparkle":
+        for x, y, r in [(418, 83, 32), (75, 377, 19)]:
+            k = r // 5
+            draw.polygon([(x, y-r), (x+k, y-k), (x+r, y), (x+k, y+k),
+                          (x, y+r), (x-k, y+k), (x-r, y), (x-k, y-k)], fill=MINT)
+    return art
+
+
+def animation(still, output, duration, temp):
+    source = temp / (output.stem + ".png")
+    still.save(source)
+    # A gentle pulse in the midtones; no hard crop boundaries or moving captions.
+    vf = "eq=gamma='1+0.07*(1-cos(2*PI*t/3))':eval=frame,format=yuv420p"
     subprocess.run(
-        [
-            "ffmpeg", "-y", "-loglevel", "error", "-i", str(out),
-            "-vf", "fps=15,scale=480:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
-            str(gif),
-        ],
+        ["ffmpeg", "-y", "-loglevel", "error", "-filter_complex_threads", "1",
+         "-loop", "1", "-framerate", "24", "-i", str(source), "-t", str(duration),
+         "-vf", vf, "-an", "-c:v", "libx264", "-threads", "2",
+         "-crf", "21", "-movflags", "+faststart", str(output)],
         check=True,
     )
-    shutil.rmtree(tmp, ignore_errors=True)
-    return out
+
+
+def main():
+    if not shutil.which("ffmpeg"):
+        raise SystemExit("Install ffmpeg before building the brand assets.")
+    coin = Image.open(OUT / "coin_master.webp").convert("RGB")
+    if coin.width != coin.height:
+        raise ValueError("The approved logo source must be square.")
+
+    for key, title, sub in CARDS:
+        save(square(coin, title, sub, header="" if key == "01_welcome" else "PR TRON"),
+             f"cards/{key}.png")
+
+    logo = coin.resize((1024, 1024), LANCZOS)
+    save(logo, "logo.png")
+    save(logo, "cards/16_avatar.png")
+
+    banner = panel(coin, 1280, 640, 628, 955, 315)
+    label(banner, "PR TRON", 88, 247, 110, bold=True, left=True, max_width=595)
+    label(banner, "Продвижение в Telegram", 91, 350, 47, bold=True, left=True, max_width=570)
+    label(banner, "без бюджета", 91, 412, 47, bold=True, fill=MINT, left=True)
+    save(banner, "banner.png")
+    save(banner, "cards/13_banner.png")
+
+    promo = square(coin, "Продвижение без бюджета", "Подписки · Просмотры · Реакции")
+    save(promo, "promo_post.png")
+    save(promo, "cards/14_promo_post.png")
+
+    story = panel(coin, 1080, 1920, 1000, 540, 832)
+    label(story, "PR TRON", 540, 350, 50, bold=True, fill=MINT)
+    label(story, "Продвижение в Telegram", 540, 1330, 76, bold=True, max_width=940)
+    label(story, "без бюджета", 540, 1438, 76, bold=True)
+    save(story, "story.png")
+    save(story, "cards/15_story.png")
+
+    for variant in ("default", "ray", "sparkle"):
+        save(sticker(coin, variant), f"stickers/sticker_{variant}.png")
+
+    welcome = square(coin, "PR TRON", "Продвижение в Telegram без бюджета", header="")
+    level = square(coin, "Новый уровень!", "Новые возможности в PR TRON")
+    save(level, "levelup_card.png")
+    with tempfile.TemporaryDirectory(prefix="pr-tron-") as dst:
+        animation(welcome, OUT / "welcome.mp4", 6, Path(dst))
+        animation(level, OUT / "levelup.mp4", 3, Path(dst))
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-filter_complex_threads", "1",
+             "-i", str(OUT / "welcome.mp4"),
+             "-filter_complex",
+             "fps=10,scale=540:540:flags=lanczos,split[a][b];"
+             "[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+             "-loop", "0", str(OUT / "welcome.gif")],
+            check=True,
+        )
 
 
 if __name__ == "__main__":
-    logo(512).save(OUT / "logo.png")
-    banner().save(OUT / "banner.png")
-    video = make_welcome_video()
-    print("Готово:", OUT / "logo.png", OUT / "banner.png", video, OUT / "welcome.gif", sep="\n")
+    main()
