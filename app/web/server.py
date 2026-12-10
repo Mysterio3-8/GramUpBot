@@ -152,7 +152,7 @@ async def logout(request: web.Request) -> web.StreamResponse:
 async def dashboard(request: web.Request) -> web.StreamResponse:
     overview = await DB.admin_overview()
     audit = await DB.audit_tail(15)
-    return _render(request, V.dashboard(overview, audit))
+    return _render(request, V.dashboard(overview, audit, _flash(request)))
 
 
 @auth

@@ -153,7 +153,7 @@ def badge(status: str) -> str:
     return f'<span class="pill {cls}">{esc(label)}</span>'
 
 
-def dashboard(overview: Mapping[str, int], audit_rows: Iterable[Mapping[str, Any]]) -> str:
+def dashboard(overview: Mapping[str, int], audit_rows: Iterable[Mapping[str, Any]], flash: Flash = None) -> str:
     cards = [
         ("Пользователей", overview.get("users", 0)),
         ("Баланс всех", f"{fmt(overview.get('balance', 0))} {BRAND.currency}"),
@@ -174,9 +174,14 @@ def dashboard(overview: Mapping[str, int], audit_rows: Iterable[Mapping[str, Any
         f"<td class='muted'>{esc(r['detail'])}</td></tr>"
         for r in audit_rows
     ) or "<tr><td colspan='5' class='muted'>Пока пусто</td></tr>"
-    return f"""<h1>Обзор</h1><div class="grid">{grid}</div>
+    return layout(
+        "Обзор",
+        f"""<h1>Обзор</h1><div class="grid">{grid}</div>
 <h2>Последние действия</h2>
-<table><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Объект</th><th>Детали</th></tr>{rows}</table>"""
+<table><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Объект</th><th>Детали</th></tr>{rows}</table>""",
+        active="dash",
+        flash=flash,
+    )
 
 
 def users_page(
