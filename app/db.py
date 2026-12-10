@@ -101,6 +101,19 @@ CREATE TABLE IF NOT EXISTS reports (
     created_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS hidden_tasks (
+    task_id     INTEGER NOT NULL,
+    user_id     INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (task_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS chat_langs (
+    chat_id    INTEGER PRIMARY KEY,
+    lang       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -336,12 +349,19 @@ class Database:
         finally:
             await db.close()
 
-    async def tasks_count(self, kind: str) -> int:
+    async def tasks_count(self, kind: str, user_id: int = 0) -> int:
+        """Сколько заданий реально доступно этому пользователю (как в available_tasks)."""
         db = await self._connect()
         try:
             cur = await db.execute(
-                "SELECT COUNT(*) c FROM tasks WHERE kind=? AND status='active' AND done < qty",
-                (kind,),
+                """
+                SELECT COUNT(*) c FROM tasks t
+                WHERE t.kind=? AND t.status='active' AND t.done < t.qty
+                  AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.task_id=t.id AND s.user_id=?)
+                  AND NOT EXISTS (SELECT 1 FROM hidden_tasks h WHERE h.task_id=t.id AND h.user_id=?)
+                  AND t.owner_id != ?
+                """,
+                (kind, user_id, user_id, user_id),
             )
             return int((await cur.fetchone())["c"])
         finally:
@@ -357,11 +377,12 @@ class Database:
                 SELECT t.* FROM tasks t
                 WHERE t.kind=? AND t.status='active' AND t.done < t.qty
                   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.task_id=t.id AND s.user_id=?)
+                  AND NOT EXISTS (SELECT 1 FROM hidden_tasks h WHERE h.task_id=t.id AND h.user_id=?)
                   AND t.owner_id != ?
                 ORDER BY t.price DESC, t.id DESC
                 LIMIT ? OFFSET ?
                 """,
-                (kind, user_id, user_id, limit, offset),
+                (kind, user_id, user_id, user_id, limit, offset),
             )
             return list(await cur.fetchall())
         finally:
@@ -584,6 +605,49 @@ class Database:
         finally:
             await db.close()
 
+    async def get_force_sub_by_chat(self, chat_id: int) -> aiosqlite.Row | None:
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT * FROM force_subs WHERE chat_id=? ORDER BY id LIMIT 1", (chat_id,)
+            )
+            return await cur.fetchone()
+        finally:
+            await db.close()
+
+    async def all_force_subs(self) -> list[aiosqlite.Row]:
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT * FROM force_subs WHERE id IN"
+                " (SELECT MIN(id) FROM force_subs WHERE chat_id < 0 GROUP BY chat_id)"
+                " ORDER BY id DESC"
+            )
+            return list(await cur.fetchall())
+        finally:
+            await db.close()
+
+    async def set_chat_lang(self, chat_id: int, lang: str) -> None:
+        db = await self._connect()
+        try:
+            await db.execute(
+                "INSERT INTO chat_langs(chat_id, lang, updated_at) VALUES(?,?,?)"
+                " ON CONFLICT(chat_id) DO UPDATE SET lang=excluded.lang, updated_at=excluded.updated_at",
+                (chat_id, lang, now()),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def get_chat_lang(self, chat_id: int) -> str | None:
+        db = await self._connect()
+        try:
+            cur = await db.execute("SELECT lang FROM chat_langs WHERE chat_id=?", (chat_id,))
+            row = await cur.fetchone()
+            return row["lang"] if row else None
+        finally:
+            await db.close()
+
     async def set_force_channels(self, owner_id: int, chat_id: int, channels: str) -> None:
         db = await self._connect()
         try:
@@ -605,6 +669,36 @@ class Database:
                 (task_id, user_id, reason, now()),
             )
             await db.commit()
+        finally:
+            await db.close()
+
+    async def hide_task(self, task_id: int, user_id: int) -> None:
+        db = await self._connect()
+        try:
+            await db.execute(
+                "INSERT OR IGNORE INTO hidden_tasks(task_id, user_id, created_at) VALUES(?,?,?)",
+                (task_id, user_id, now()),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def has_recent_subscriptions(self, user_id: int, days: int = 7) -> bool:
+        """Были ли у пользователя подтверждённые задания-подписки за последние N дней."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                """
+                SELECT 1 FROM submissions s
+                JOIN tasks t ON t.id = s.task_id
+                WHERE s.user_id=? AND s.status='confirmed'
+                  AND t.kind IN ('channel', 'group')
+                  AND s.created_at >= ?
+                LIMIT 1
+                """,
+                (user_id, now() - days * 86400),
+            )
+            return await cur.fetchone() is not None
         finally:
             await db.close()
 
@@ -686,8 +780,15 @@ class Database:
             out: dict[str, int] = {}
             for key, sql in {
                 "users": "SELECT COUNT(*) c FROM users",
+                "users_today": "SELECT COUNT(*) c FROM users WHERE created_at >= strftime('%s','now','start of day')",
                 "tasks": "SELECT COUNT(*) c FROM tasks",
                 "done": "SELECT COALESCE(SUM(done),0) c FROM tasks",
+                "channel_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='channel'",
+                "group_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='group'",
+                "post_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='post'",
+                "reaction_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='reaction'",
+                "bot_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='bot'",
+                "boost_done": "SELECT COALESCE(SUM(done),0) c FROM tasks WHERE kind='boost'",
                 "checks": "SELECT COUNT(*) c FROM checks",
             }.items():
                 cur = await db.execute(sql)

@@ -49,6 +49,10 @@ class Brand:
     support: str = os.getenv("BRAND_SUPPORT", "@PRTronHelpBot")
     news: str = os.getenv("BRAND_NEWS", "@PRTronNews")
     news_link: str = os.getenv("BRAND_NEWS_LINK", "https://t.me/+_NtsWwPHQaIzYzEy")
+    privacy_link: str = os.getenv(
+        "BRAND_PRIVACY_LINK",
+        "https://telegra.ph/Politika-konfidencialnosti-PR-TRON-12-10",
+    )
     manager: str = os.getenv("BRAND_MANAGER", "@PRTronHelpBot")
     color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
 
@@ -65,7 +69,7 @@ class Config:
 
     # Экономика
     tron_per_star: int = int(os.getenv("TRON_PER_STAR", os.getenv("GRAM_PER_STAR", "1800")))
-    start_bonus: int = int(os.getenv("START_BONUS", "50000"))  # стартовый баланс новичка
+    start_bonus: int = int(os.getenv("START_BONUS", "5000"))  # стартовый баланс новичка
     min_topup_stars: int = int(os.getenv("MIN_TOPUP_STARS", "50"))
     subscribe_hold_days: int = int(os.getenv("SUBSCRIBE_HOLD_DAYS", "7"))
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))

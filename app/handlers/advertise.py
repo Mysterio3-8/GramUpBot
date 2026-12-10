@@ -33,6 +33,24 @@ KIND_TITLES = {
     "reaction": "❤️ Реакции",
 }
 
+# Минимальная цена за действие и рекомендованные значения (как у PR GRAM).
+KIND_MIN_PRICE = {
+    "channel": 500,
+    "group": 500,
+    "post": 100,
+    "bot": 500,
+    "reaction": 100,
+    "boost": 500,
+}
+KIND_PRICE_HINT = {
+    "channel": "например 1 000",
+    "group": "например 1 000",
+    "post": "например 300",
+    "bot": "например 2 500",
+    "reaction": "например 200",
+    "boost": "например 1 000",
+}
+
 
 class AdState(StatesGroup):
     waiting_link = State()
@@ -289,7 +307,8 @@ async def process_auto_link(message: Message, state: FSMContext, bot: Bot) -> No
     await state.set_state(AdState.auto_price)
     await message.answer(
         f"Канал: <b>{chat.title}</b>\n\n"
-        f"Сколько {BRAND.currency} получает исполнитель за просмотр одного поста?\nНапример: 500"
+        f"Сколько {BRAND.currency} получает исполнитель за просмотр одного поста?\n"
+        f"Например: 300 · минимум 100"
     )
 
 
@@ -471,10 +490,12 @@ async def process_link(message: Message, state: FSMContext, bot: Bot) -> None:
     await state.update_data(link=link, chat_id=chat_id, title=title)
     await state.set_state(AdState.waiting_price)
     cur = BRAND.currency
+    kind = data["kind"]
     await message.answer(
         f"Готово: <b>{title}</b>\n\n"
         f"Сколько {cur} получает исполнитель за одно действие?\n"
-        f"Например: 1500\n\n"
+        f"{KIND_PRICE_HINT.get(kind, 'например 1 000')}\n\n"
+        f"Минимум: {KIND_MIN_PRICE.get(kind, 100)} {cur}. "
         f"Комиссия платформы: {int(CONFIG.platform_fee_percent)}%",
     )
 
@@ -484,10 +505,12 @@ async def process_price(message: Message, state: FSMContext) -> None:
     try:
         price = int((message.text or "").replace(" ", "").replace("_", ""))
     except ValueError:
-        await message.answer("Введите число, например 1500")
+        await message.answer("Введите число, например 1000")
         return
-    if price < 100:
-        await message.answer("Минимум 100 за действие.")
+    data = await state.get_data()
+    min_price = KIND_MIN_PRICE.get(data.get("kind", ""), 100)
+    if price < min_price:
+        await message.answer(f"Минимум {min_price} {BRAND.currency} за действие.")
         return
     await state.update_data(price=price)
     await state.set_state(AdState.waiting_qty)

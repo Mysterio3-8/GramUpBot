@@ -8,8 +8,28 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
 )
 
-from .config import BRAND
+from .config import BRAND, CONFIG
 from .texts import CATEGORIES, fmt
+
+LANGUAGES = [
+    ("uk", "🇺🇦 Українська"),
+    ("ru", "🇷🇺 Русский"),
+    ("en", "🇬🇧 English"),
+    ("de", "🇩🇪 Deutsch"),
+    ("zh", "🇨🇳 中文"),
+    ("ar", "🇸🇦 العربية"),
+    ("fa", "🇮🇷 فارسی"),
+    ("es", "🇪🇸 Español"),
+    ("id", "🇮🇩 Bahasa Indonesia"),
+    ("pt", "🇵🇹 Português"),
+    ("hi", "🇮🇳 हिन्दी"),
+    ("bn", "🇧🇩 বাংলা"),
+    ("uz", "🇺🇿 O'zbekcha"),
+    ("tr", "🇹🇷 Türkçe"),
+    ("kk", "🇰🇿 Қазақша"),
+    ("fr", "🇫🇷 Français"),
+]
+LANG_NAMES = dict(LANGUAGES)
 
 
 def main_menu() -> ReplyKeyboardMarkup:
@@ -54,7 +74,7 @@ def advertise_menu(balance: int) -> InlineKeyboardMarkup:
              InlineKeyboardButton(text="👥 Группу", callback_data="ad:new:group")],
             [InlineKeyboardButton(text="👁 Пост", callback_data="ad:new:post"),
              InlineKeyboardButton(text="🤖 Бот", callback_data="ad:new:bot")],
-            [InlineKeyboardButton(text="⚡ Премиум буст", callback_data="ad:new:boost"),
+            [InlineKeyboardButton(text="⚡ Премиум буст (заряды)", callback_data="ad:new:boost"),
              InlineKeyboardButton(text="❤️ Реакции", callback_data="ad:new:reaction")],
             [InlineKeyboardButton(text="⚙️ Настройки Авто-заданий", callback_data="ad:auto")],
             [InlineKeyboardButton(text="🗂 Мои задания", callback_data="ad:tasks:active")],
@@ -80,6 +100,79 @@ def task_keyboard(task_id: int, link: str, kind: str, subscribed: bool = False) 
     )
 
 
+def post_open(link: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="👁 Открыть пост", url=link)]]
+    )
+
+
+def earn_back() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")]]
+    )
+
+
+TASK_ACTIONS = {
+    "channel": "Подписаться",
+    "group": "Вступить",
+    "bot": "Запустить",
+    "reaction": "Реакция",
+    "boost": "Забустить",
+}
+
+
+def tasks_list(rows, kind: str, page: int, pages: int) -> InlineKeyboardMarkup:
+    """Компактный список заданий одним сообщением — как в оригинале."""
+    buttons: list[list[InlineKeyboardButton]] = []
+    for task in rows:
+        price = fmt(task["price"])
+        if kind == "post":
+            buttons.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"👁 Просмотр поста +{price} {BRAND.currency}",
+                        callback_data=f"earn:view:{task['id']}:{page}",
+                    )
+                ]
+            )
+            continue
+        action = TASK_ACTIONS.get(kind, "Выполнить")
+        buttons.append(
+            [
+                InlineKeyboardButton(text=f"+{price} | {action}", url=task["link"]),
+                InlineKeyboardButton(
+                    text="🔄 Проверить",
+                    callback_data=f"earn:check:{task['id']}:{kind}:{page}",
+                ),
+            ]
+        )
+
+    pages = max(pages, 1)
+    buttons.append(
+        [
+            InlineKeyboardButton(text="1", callback_data=f"earn:{kind}:0"),
+            InlineKeyboardButton(
+                text="‹", callback_data=f"earn:{kind}:{max(page - 1, 0)}"
+            ),
+            InlineKeyboardButton(text=str(page + 1), callback_data="noop"),
+            InlineKeyboardButton(
+                text="›", callback_data=f"earn:{kind}:{min(page + 1, pages - 1)}"
+            ),
+            InlineKeyboardButton(text=str(pages), callback_data=f"earn:{kind}:{pages - 1}"),
+        ]
+    )
+    if kind != "post":
+        buttons.append(
+            [
+                InlineKeyboardButton(
+                    text="🚩 Пожаловаться", callback_data=f"earn:report:{kind}:{page}"
+                )
+            ]
+        )
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
 def tasks_footer(page: int, pages: int, kind: str) -> InlineKeyboardMarkup:
     nav_row = [
         InlineKeyboardButton(text="◀️", callback_data=f"earn:{kind}:{max(page - 1, 0)}"),
@@ -89,9 +182,42 @@ def tasks_footer(page: int, pages: int, kind: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             nav_row,
-            [InlineKeyboardButton(text="🚩 Пожаловаться", callback_data=f"earn:report:{kind}")],
+            [InlineKeyboardButton(text="🚩 Пожаловаться", callback_data=f"earn:report:{kind}:{page}")],
             [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")],
         ]
+    )
+
+
+def report_tasks_menu(rows, kind: str, page: int) -> InlineKeyboardMarkup:
+    buttons = [
+        [
+            InlineKeyboardButton(
+                text=f"{row['title']} — {fmt(row['price'])} {BRAND.currency}",
+                callback_data=f"earn:rp:{row['id']}",
+            )
+        ]
+        for row in rows
+    ]
+    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"earn:{kind}:{page}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def report_reasons(task_id: int, kind: str, page: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🚫 Неприемлемый контент", callback_data=f"earn:rpr:{task_id}:content")],
+            [InlineKeyboardButton(text="⛔️ Запрещённые услуги", callback_data=f"earn:rpr:{task_id}:forbidden")],
+            [InlineKeyboardButton(text="🔗 Нерабочая ссылка", callback_data=f"earn:rpr:{task_id}:broken")],
+            [InlineKeyboardButton(text="✍️ Другая причина", callback_data=f"earn:rpr:{task_id}:other")],
+            [InlineKeyboardButton(text="🙈 Скрыть задание для меня", callback_data=f"earn:hide:{task_id}")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data=f"earn:{kind}:{page}")],
+        ]
+    )
+
+
+def report_done(kind: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ К заданиям", callback_data=f"earn:{kind}:0")]]
     )
 
 
@@ -191,14 +317,45 @@ def verify_menu() -> InlineKeyboardMarkup:
     )
 
 
-def forced_sub_menu() -> InlineKeyboardMarkup:
+def add_to_group_url() -> str:
+    return f"https://t.me/{CONFIG.username}?startgroup=true"
+
+
+def forced_sub_menu(groups: list[tuple[int, str]] | None = None) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text=f"👥 {title}", callback_data=f"fs:group:{chat_id}")]
+        for chat_id, title in (groups or [])
+    ]
+    rows.append([InlineKeyboardButton(text="➕ Добавить группу", url=add_to_group_url())])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def language_menu() -> InlineKeyboardMarkup:
+    buttons = [
+        InlineKeyboardButton(text=label, callback_data=f"fs:lang:{code}")
+        for code, label in LANGUAGES
+    ]
+    rows = [buttons[i : i + 3] for i in range(0, len(buttons), 3)]
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def group_panel_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="⚙️ Управлять группой", callback_data="fs:manage")],
-            [InlineKeyboardButton(text="⌨️ Управление командами", callback_data="fs:commands")],
-            [InlineKeyboardButton(text="➕ Добавить бота", url="https://t.me/{username}?startgroup=true".replace("{username}", __import__("app.config", fromlist=["CONFIG"]).CONFIG.username))],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+            [InlineKeyboardButton(text="➕ Добавить проверку подписки", callback_data="fs:addchannel")],
+            [InlineKeyboardButton(text="📋 Активные ОП", callback_data="fs:active")],
+            [InlineKeyboardButton(text="⚙️ Настройки", callback_data="fs:settings")],
+            [InlineKeyboardButton(text="⭐ Купить Премиум", callback_data="fs:premium")],
+            [InlineKeyboardButton(text="🌐 Сменить язык", callback_data="fs:langmenu")],
+            [InlineKeyboardButton(text="➡️ Управлять в личных сообщениях", url=f"https://t.me/{CONFIG.username}")],
         ]
+    )
+
+
+def group_panel_back() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:panel")]]
     )
 
 
@@ -211,6 +368,7 @@ def links_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
             [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
             [InlineKeyboardButton(text="📜 Правила", callback_data="info:rules")],
+            [InlineKeyboardButton(text="🔐 Политика конфиденциальности", url=BRAND.privacy_link)],
             [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
             [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
         ]

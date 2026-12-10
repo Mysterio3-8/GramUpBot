@@ -34,12 +34,13 @@ async def main() -> None:
 
     # admin первым: у него свои команды
     dp.include_router(admin.router)
+    # ОП раньше start: в группах /start открывает панель администратора
+    dp.include_router(forced_sub.router)
     dp.include_router(start.router)
     dp.include_router(earn.router)
     dp.include_router(advertise.router)
     dp.include_router(cabinet.router)
     dp.include_router(checks.router)
-    dp.include_router(forced_sub.router)
     dp.include_router(support.router)
 
     me = await bot.me()

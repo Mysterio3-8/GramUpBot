@@ -13,9 +13,9 @@ OWNER = 5852263277
 NEWS_INVITE = "https://t.me/+_NtsWwPHQaIzYzEy"
 
 DEMO_TASKS = [
-    ("bot", "PR TRON — основной бот", "https://t.me/PRTronBot", 5_000, 50),
-    ("bot", "PR TRON HELP — поддержка", "https://t.me/PRTronHelpBot", 3_000, 40),
-    ("post", "Новости PR TRON", NEWS_INVITE, 2_000, 100),
+    ("bot", "PR TRON — основной бот", "https://t.me/PRTronBot", 2_500, 50),
+    ("bot", "PR TRON HELP — поддержка", "https://t.me/PRTronHelpBot", 2_500, 40),
+    ("post", "Новости PR TRON", NEWS_INVITE, 300, 100),
 ]
 
 

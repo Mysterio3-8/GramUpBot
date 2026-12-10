@@ -1,18 +1,19 @@
 """Отдельный бот поддержки @PRTronHelpBot.
 
-Пользователь пишет обращение — оно уходит всем ADMIN_IDS.
-Админ отвечает реплаем на это сообщение — ответ возвращается пользователю.
+Сначала отвечает сам по базе частых вопросов. Если ответа нет — передаёт
+обращение всем ADMIN_IDS. Админ отвечает реплаем — ответ уходит пользователю.
 """
 from __future__ import annotations
 
 import asyncio
 import html
 import logging
+import time
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -26,6 +27,7 @@ from aiogram.types import (
 
 from .config import BRAND, CONFIG
 from .db import DB
+from .services import faq
 from . import texts as T
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -41,6 +43,7 @@ class HelpState(StatesGroup):
 def menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [InlineKeyboardButton(text="❓ Частые вопросы", callback_data="help:faq")],
             [InlineKeyboardButton(text="✍️ Написать в поддержку", callback_data="support:write")],
             [InlineKeyboardButton(text="🚀 Основной бот", url=f"https://t.me/{CONFIG.username}")],
             [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
@@ -48,7 +51,40 @@ def menu() -> InlineKeyboardMarkup:
     )
 
 
-@router.message(Command("start", "help", "support"))
+def faq_menu() -> InlineKeyboardMarkup:
+    buttons = [
+        InlineKeyboardButton(text=item.title, callback_data=f"help:topic:{item.id}")
+        for item in faq.FAQ
+    ]
+    rows = [buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    rows.append([InlineKeyboardButton(text="✍️ Мой вопрос другой", callback_data="support:write")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def topic_menu(item_id: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="👍 Помогло", callback_data=f"help:ok:{item_id}"),
+                InlineKeyboardButton(text="👎 Нужен человек", callback_data=f"help:no:{item_id}"),
+            ],
+            [InlineKeyboardButton(text="⬅️ К вопросам", callback_data="help:faq")],
+        ]
+    )
+
+
+def _answer_text(item: faq.FaqItem) -> str:
+    body = item.answer.format(
+        username=CONFIG.username,
+        rate=CONFIG.tron_per_star,
+        fee=int(CONFIG.platform_fee_percent),
+        bonus=CONFIG.start_bonus,
+        news=BRAND.news_link,
+    )
+    return body + T.HELP_ANSWER_FOOTER
+
+
+@router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     await message.answer(
@@ -57,22 +93,64 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
     )
 
 
+@router.message(Command("help", "support", "faq"))
+async def cmd_help(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(T.HELP_FAQ_HEADER, reply_markup=faq_menu())
+
+
+@router.callback_query(F.data == "help:faq")
+async def cb_faq(call: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    try:
+        await call.message.edit_text(T.HELP_FAQ_HEADER, reply_markup=faq_menu())
+    except Exception:  # noqa: BLE001
+        await call.message.answer(T.HELP_FAQ_HEADER, reply_markup=faq_menu())
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("help:topic:"))
+async def cb_topic(call: CallbackQuery) -> None:
+    item = faq.by_id(call.data.split(":", 2)[2])
+    if not item:
+        await call.answer("Тема не найдена", show_alert=True)
+        return
+    await call.message.edit_text(_answer_text(item), reply_markup=topic_menu(item.id))
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("help:ok:"))
+async def cb_ok(call: CallbackQuery) -> None:
+    await call.answer(T.HELP_THANKS)
+
+
+@router.callback_query(F.data.startswith("help:no:"))
+async def cb_no(call: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(HelpState.text)
+    await call.message.answer(T.HELP_ASK_HUMAN)
+    await call.answer()
+
+
 @router.callback_query(F.data == "support:write")
 async def cb_write(call: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(HelpState.text)
-    await call.message.answer(T.SUPPORT_INTRO)
+    await call.message.answer(T.HELP_ASK_HUMAN)
     await call.answer()
 
 
 @router.message(HelpState.text)
 async def process_help(message: Message, state: FSMContext, bot: Bot) -> None:
     text = (message.text or "").strip()
+    if text in {"/cancel", "отмена"}:
+        await state.clear()
+        await message.answer("Отменено.", reply_markup=menu())
+        return
     if not text:
         await message.answer("Пришлите текстовое сообщение.")
         return
     await state.clear()
     delivered = await _forward_to_admins(message, bot)
-    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
+    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL, reply_markup=menu())
 
 
 async def _forward_to_admins(message: Message, bot: Bot) -> int:
@@ -122,11 +200,32 @@ async def admin_reply(message: Message, bot: Bot) -> None:
         await message.answer("⚠️ Не удалось отправить: пользователь заблокировал бота.")
 
 
-@router.message(F.text & ~F.text.startswith("/") & ~F.from_user.id.in_(list(CONFIG.admin_ids)))
+_last_escalation: dict[int, float] = {}
+
+
+@router.message(F.text & ~F.text.startswith("/"))
 async def any_text(message: Message, bot: Bot) -> None:
-    """Любой текст без команды — сразу обращение в поддержку."""
+    """Текст: сначала пробуем FAQ, иначе передаём человеку."""
+    item = faq.match(message.text or "")
+    if item:
+        await message.answer(_answer_text(item), reply_markup=topic_menu(item.id))
+        return
+
+    user_id = message.from_user.id
+    now = time.monotonic()
+    if user_id in CONFIG.admin_ids:
+        await message.answer(
+            "🤖 Совпадений с FAQ нет. Обращения пользователей приходят сюда — "
+            "ответьте реплаем.",
+            reply_markup=menu(),
+        )
+        return
+    if now - _last_escalation.get(user_id, 0) < 60:
+        await message.answer(T.HELP_ALREADY_ESCALATED)
+        return
+    _last_escalation[user_id] = now
     delivered = await _forward_to_admins(message, bot)
-    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL)
+    await message.answer(T.SUPPORT_SENT if delivered else T.SUPPORT_FAIL, reply_markup=menu())
 
 
 async def main() -> None:
@@ -141,7 +240,12 @@ async def main() -> None:
     dp = Dispatcher(storage=MemoryStorage())
     dp.include_router(router)
 
-    await bot.set_my_commands([BotCommand(command="start", description="Написать в поддержку")])
+    await bot.set_my_commands(
+        [
+            BotCommand(command="start", description="Поддержка и частые вопросы"),
+            BotCommand(command="faq", description="Частые вопросы"),
+        ]
+    )
     me = await bot.me()
     log.info("Запущен @%s (%s)", me.username, BRAND.name)
     await bot.delete_webhook(drop_pending_updates=True)

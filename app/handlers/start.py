@@ -45,7 +45,7 @@ async def send_welcome(message: Message) -> None:
     await message.answer(T.MAIN_MENU_HINT, reply_markup=main_menu())
 
 
-@router.message(CommandStart())
+@router.message(CommandStart(), F.chat.type == "private")
 async def cmd_start(message: Message, command: CommandObject) -> None:
     ref_id = None
     payload = (command.args or "").strip()
@@ -180,7 +180,7 @@ async def txt_earn(message: Message) -> None:
 
 
 async def show_earn(message: Message) -> None:
-    counts = {kind: await DB.tasks_count(kind) for kind in T.CATEGORIES}
+    counts = {kind: await DB.tasks_count(kind, message.from_user.id) for kind in T.CATEGORIES}
     await answer_card(
         message,
         "02_earn",
@@ -205,11 +205,19 @@ async def txt_stats(message: Message) -> None:
     await answer_card(
         message,
         "10_statistics",
-        "📊 <b>Статистика проекта</b>\n\n"
+        f"📊 <b>Статистика {BRAND.name}</b>\n\n"
         f"👥 Пользователей: <b>{T.fmt(stats['users'])}</b>\n"
-        f"🗂 Заданий создано: <b>{T.fmt(stats['tasks'])}</b>\n"
-        f"✅ Выполнено: <b>{T.fmt(stats['done'])}</b>\n"
-        f"🧾 Чеков: <b>{T.fmt(stats['checks'])}</b>\n\n"
+        f"сегодня: <b>+{T.fmt(stats['users_today'])}</b>\n\n"
+        "<b>Выполнено за всё время:</b>\n"
+        f"📢 Подписок на каналы: {T.fmt(stats['channel_done'])}\n"
+        f"👥 Вступлений в группы: {T.fmt(stats['group_done'])}\n"
+        f"👁 Просмотров: {T.fmt(stats['post_done'])}\n"
+        f"❤️ Реакций: {T.fmt(stats['reaction_done'])}\n"
+        f"🤖 Переходов в боты: {T.fmt(stats['bot_done'])}\n"
+        f"⚡ Premium Boost: {T.fmt(stats['boost_done'])}\n\n"
+        "<b>Наши боты</b>\n"
+        f"@PRTronBot — основной бот.\n"
+        f"{BRAND.support} — поддержка и ответы на обращения.\n\n"
         f"<i>{BRAND.name} — платформа взаимного продвижения.</i>",
         reply_markup=main_menu(),
     )

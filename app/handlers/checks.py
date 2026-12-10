@@ -31,6 +31,10 @@ async def _limit_state(user_id: int) -> tuple[int | None, int]:
     user = await DB.get_user(user_id)
     if not user:
         return None, 0
+    # Как в оригинале: дневной лимит применяется только к тем, кто выполнял
+    # задания-подписки за последние 7 дней.
+    if not await DB.has_recent_subscriptions(user_id, 7):
+        return None, 0
     refs = await DB.count_refs(user_id)
     lvl = levels.current_level(int(user["xp"] or 0), refs)
     return lvl.check_limit, await DB.checks_sum_today(user_id)
