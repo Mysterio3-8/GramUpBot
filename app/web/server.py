@@ -54,7 +54,8 @@ def _redirect(path: str, *, ok: str = "", err: str = "") -> web.Response:
 def _render(request: web.Request, page: str, status: int = 200) -> web.Response:
     session = request.get("session") or {}
     csrf = str(session.get("csrf", ""))
-    return web.Response(text=page.replace("{csrf}", csrf), content_type="text/html", status=status)
+    page = page.replace("{csrf}", csrf).replace("{admin_id}", str(session.get("user_id", "")))
+    return web.Response(text=page, content_type="text/html", status=status)
 
 
 def auth(handler: Callable) -> Callable:

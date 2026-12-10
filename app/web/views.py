@@ -109,14 +109,12 @@ def layout(
         f'<a href="{esc(href)}" class="{"on" if key == active else ""}">{esc(label)}</a>'
         for href, label, key in nav_items
     )
-    user = ""
-    if session:
-        user = (
-            '<form method="post" action="/logout" class="row" style="margin-left:auto">'
-            f'<input type="hidden" name="_csrf" value="{{csrf}}">'
-            f'<span class="muted">id {esc(session.get("user_id"))}</span>'
-            '<button class="ghost" type="submit">Выйти</button></form>'
-        )
+    user = (
+        '<form method="post" action="/logout" class="row" style="margin-left:auto">'
+        '<input type="hidden" name="_csrf" value="{csrf}">'
+        '<span class="muted">id {admin_id}</span>'
+        '<button class="ghost" type="submit">Выйти</button></form>'
+    )
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(title)} — {esc(BRAND.name)}</title><style>{CSS}</style></head><body>
