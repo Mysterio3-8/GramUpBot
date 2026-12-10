@@ -9,7 +9,7 @@ os.environ.setdefault("BOT_TOKEN", "0:test")
 
 from app.config import CONFIG, BRAND  # noqa: E402
 from app.db import Database  # noqa: E402
-from app.services import levels  # noqa: E402
+from app.services import levels, wallet  # noqa: E402
 
 
 def test_levels_progression():
@@ -74,6 +74,53 @@ def test_checks_flow():
 
         status, _ = await db.claim_check("missing", 2)
         assert status == "missing"
+
+    asyncio.run(scenario())
+
+
+def test_admin_has_infinite_balance(monkeypatch=None):
+    """Админ не ограничен балансом, обычный пользователь — ограничен."""
+    original = CONFIG.admin_ids
+    object.__setattr__(CONFIG, "admin_ids", (777,))
+    try:
+        assert wallet.unlimited(777) is True
+        assert wallet.unlimited(778) is False
+        assert wallet.fmt_balance(777, 0) == "∞"
+        assert wallet.fmt_balance(778, 1234) == "1 234"
+        assert wallet.can_afford(777, 0, 10_000_000) is True
+        assert wallet.can_afford(778, 100, 200) is False
+        assert wallet.can_afford(778, 200, 200) is True
+    finally:
+        object.__setattr__(CONFIG, "admin_ids", original)
+
+
+def test_web_login_code_prefix_approval():
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "test.db"))
+        await db.init()
+        digest = "a" * 64
+        await db.create_login_code(digest, "127.0.0.1", "pytest", ttl=180)
+
+        # код ещё не подтверждён
+        row = await db.fetch_one("SELECT * FROM web_login_codes WHERE code_hash=?", (digest,))
+        assert row["approved_at"] is None
+
+        assert await db.approve_login_code_by_prefix(digest[:40], 555) is True
+        row = await db.fetch_one("SELECT * FROM web_login_codes WHERE code_hash=?", (digest,))
+        assert int(row["user_id"]) == 555
+
+        # повторное подтверждение невозможно
+        assert await db.approve_login_code_by_prefix(digest[:40], 555) is False
+
+        # подделанный префикс не проходит
+        await db.create_login_code("b" * 64, "127.0.0.1", "pytest", ttl=180)
+        assert await db.approve_login_code_by_prefix("c" * 40, 555) is False
+
+        taken = await db.take_login_code(digest)
+        assert taken is not None and int(taken["user_id"]) == 555
+        # код одноразовый
+        assert await db.take_login_code(digest) is None
 
     asyncio.run(scenario())
 

@@ -24,6 +24,7 @@ from ..keyboards import (
 )
 from .. import texts as T
 from ..services import levels
+from ..services import wallet
 from ..services.media import answer_card
 from ..services.tasks import credit_topup
 
@@ -45,7 +46,7 @@ async def cabinet_text(user_id: int) -> str:
         level_icon=level.icon,
         level=level.title,
         progress=label,
-        balance=T.fmt(int(user["balance"])),
+        balance=wallet.fmt_balance(user_id, int(user["balance"])),
         cur=BRAND.currency,
         refs=refs,
     )

@@ -45,6 +45,7 @@ async def process_support(message: Message, state: FSMContext, bot: Bot) -> None
 
     user = message.from_user
     who = f"@{user.username}" if user.username else (user.full_name or str(user.id))
+    await DB.support_log_add(user.id, "in", text)
     body = (
         f"💬 <b>Обращение в поддержку {BRAND.name}</b>\n\n"
         f"👤 {html.escape(who)} · <code>{user.id}</code>\n\n"
@@ -81,6 +82,7 @@ async def admin_reply(message: Message, bot: Bot) -> None:
             user_id,
             f"💬 <b>Ответ поддержки {BRAND.name}</b>\n\n{html.escape(body)}",
         )
+        await DB.support_log_add(user_id, "out", body, message.from_user.id)
         await message.answer("✅ Ответ отправлен пользователю.")
     except Exception:  # noqa: BLE001
         await message.answer("⚠️ Не удалось отправить: пользователь заблокировал бота.")

@@ -121,6 +121,52 @@ CREATE TABLE IF NOT EXISTS support_msgs (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (admin_id, msg_id)
 );
+
+-- ---------- веб-админка ----------
+CREATE TABLE IF NOT EXISTS web_login_codes (
+    code_hash  TEXT PRIMARY KEY,
+    user_id    INTEGER,
+    ip         TEXT,
+    ua         TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    approved_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS web_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    csrf       TEXT NOT NULL,
+    ip         TEXT,
+    ua         TEXT,
+    created_at INTEGER NOT NULL,
+    last_seen  INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS web_audit (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id   INTEGER,
+    action     TEXT NOT NULL,
+    target     TEXT,
+    detail     TEXT,
+    ip         TEXT,
+    ua         TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL,
+    direction  TEXT NOT NULL,           -- in | out
+    admin_id   INTEGER,
+    text       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_log_user ON support_log(user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_web_audit_time ON web_audit(id DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON web_sessions(user_id);
 """
 
 
@@ -657,6 +703,264 @@ class Database:
             return [int(r["id"]) for r in await cur.fetchall()]
         finally:
             await db.close()
+
+    # ---------- общие помощники (только параметризованный SQL) ----------
+
+    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[aiosqlite.Row]:
+        db = await self._connect()
+        try:
+            cur = await db.execute(sql, tuple(params))
+            return list(await cur.fetchall())
+        finally:
+            await db.close()
+
+    async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> aiosqlite.Row | None:
+        db = await self._connect()
+        try:
+            cur = await db.execute(sql, tuple(params))
+            return await cur.fetchone()
+        finally:
+            await db.close()
+
+    async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
+        db = await self._connect()
+        try:
+            cur = await db.execute(sql, tuple(params))
+            await db.commit()
+            return cur.rowcount
+        finally:
+            await db.close()
+
+    # ---------- веб-админка: коды входа и сессии ----------
+
+    async def create_login_code(
+        self, code_hash: str, ip: str, ua: str, ttl: int = 180
+    ) -> None:
+        db = await self._connect()
+        try:
+            ts = now()
+            await db.execute(
+                "INSERT INTO web_login_codes(code_hash, ip, ua, created_at, expires_at)"
+                " VALUES(?,?,?,?,?)",
+                (code_hash, ip, ua, ts, ts + ttl),
+            )
+            await db.execute("DELETE FROM web_login_codes WHERE expires_at < ?", (ts - 3600,))
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def approve_login_code(self, code_hash: str, user_id: int) -> bool:
+        """Отметить код подтверждённым. True — если код существовал и не истёк."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "UPDATE web_login_codes SET user_id=?, approved_at=?"
+                " WHERE code_hash=? AND expires_at>=? AND approved_at IS NULL",
+                (user_id, now(), code_hash, now()),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+        finally:
+            await db.close()
+
+    async def approve_login_code_by_prefix(self, prefix: str, user_id: int) -> bool:
+        """Подтвердить код по префиксу хеша (кнопка в боте, callback_data ≤ 64 байт)."""
+        db = await self._connect()
+        try:
+            ts = now()
+            cur = await db.execute(
+                "UPDATE web_login_codes SET user_id=?, approved_at=?"
+                " WHERE code_hash LIKE ? AND expires_at>=? AND approved_at IS NULL",
+                (user_id, ts, prefix.replace("%", "") + "%", ts),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+        finally:
+            await db.close()
+
+    async def take_login_code(self, code_hash: str) -> aiosqlite.Row | None:
+        """Забрать подтверждённый код (одноразово)."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT * FROM web_login_codes WHERE code_hash=? AND approved_at IS NOT NULL"
+                " AND expires_at>=?",
+                (code_hash, now()),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            await db.execute("DELETE FROM web_login_codes WHERE code_hash=?", (code_hash,))
+            await db.commit()
+            return row
+        finally:
+            await db.close()
+
+    async def create_web_session(
+        self, token_hash: str, user_id: int, csrf: str, ip: str, ua: str, ttl: int = 12 * 3600
+    ) -> None:
+        db = await self._connect()
+        try:
+            ts = now()
+            await db.execute(
+                "INSERT INTO web_sessions(token_hash, user_id, csrf, ip, ua, created_at, last_seen, expires_at)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (token_hash, user_id, csrf, ip, ua, ts, ts, ts + ttl),
+            )
+            await db.execute("DELETE FROM web_sessions WHERE expires_at < ?", (ts,))
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def get_web_session(self, token_hash: str, idle_timeout: int = 30 * 60) -> aiosqlite.Row | None:
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT * FROM web_sessions WHERE token_hash=? AND expires_at>=?",
+                (token_hash, now()),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                return None
+            if int(row["last_seen"]) + idle_timeout < now():
+                await db.execute("DELETE FROM web_sessions WHERE token_hash=?", (token_hash,))
+                await db.commit()
+                return None
+            await db.execute(
+                "UPDATE web_sessions SET last_seen=? WHERE token_hash=?", (now(), token_hash)
+            )
+            await db.commit()
+            return row
+        finally:
+            await db.close()
+
+    async def delete_web_session(self, token_hash: str) -> None:
+        await self.execute("DELETE FROM web_sessions WHERE token_hash=?", (token_hash,))
+
+    async def delete_user_sessions(self, user_id: int) -> None:
+        await self.execute("DELETE FROM web_sessions WHERE user_id=?", (user_id,))
+
+    # ---------- веб-админка: аудит и поддержка ----------
+
+    async def audit(
+        self,
+        actor_id: int | None,
+        action: str,
+        target: str | None = None,
+        detail: str | None = None,
+        ip: str | None = None,
+        ua: str | None = None,
+    ) -> None:
+        await self.execute(
+            "INSERT INTO web_audit(actor_id, action, target, detail, ip, ua, created_at)"
+            " VALUES(?,?,?,?,?,?,?)",
+            (actor_id, action[:64], (target or "")[:128], (detail or "")[:500], ip, (ua or "")[:300], now()),
+        )
+
+    async def audit_tail(self, limit: int = 100) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            "SELECT * FROM web_audit ORDER BY id DESC LIMIT ?", (limit,)
+        )
+
+    async def support_log_add(
+        self, user_id: int, direction: str, text: str, admin_id: int | None = None
+    ) -> None:
+        await self.execute(
+            "INSERT INTO support_log(user_id, direction, admin_id, text, created_at)"
+            " VALUES(?,?,?,?,?)",
+            (user_id, direction, admin_id, text[:4000], now()),
+        )
+
+    async def support_log_user(self, user_id: int, limit: int = 50) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            "SELECT * FROM support_log WHERE user_id=? ORDER BY id DESC LIMIT ?",
+            (user_id, limit),
+        )
+
+    async def support_threads(self, limit: int = 50) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            """
+            SELECT l.user_id, MAX(l.id) AS last_id, MAX(l.created_at) AS last_at,
+                   u.username, u.first_name
+            FROM support_log l LEFT JOIN users u ON u.id = l.user_id
+            GROUP BY l.user_id ORDER BY last_id DESC LIMIT ?
+            """,
+            (limit,),
+        )
+
+    # ---------- веб-админка: выборки для экранов ----------
+
+    async def admin_overview(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for key, sql in {
+            "users": "SELECT COUNT(*) c FROM users",
+            "banned": "SELECT COUNT(*) c FROM users WHERE banned=1",
+            "tasks_active": "SELECT COUNT(*) c FROM tasks WHERE status='active'",
+            "tasks_all": "SELECT COUNT(*) c FROM tasks",
+            "pending": "SELECT COUNT(*) c FROM submissions WHERE status='pending'",
+            "checks": "SELECT COUNT(*) c FROM checks",
+            "support": "SELECT COUNT(DISTINCT user_id) c FROM support_log",
+            "balance": "SELECT COALESCE(SUM(balance),0) c FROM users",
+        }.items():
+            row = await self.fetch_one(sql)
+            out[key] = int(row["c"] if row else 0)
+        return out
+
+    async def admin_users(self, query: str = "", limit: int = 50, offset: int = 0) -> list[aiosqlite.Row]:
+        q = query.strip()
+        if q:
+            like = f"%{q.lstrip('@')}%"
+            return await self.fetch_all(
+                "SELECT * FROM users WHERE username LIKE ? OR first_name LIKE ? OR CAST(id AS TEXT) LIKE ?"
+                " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                (like, like, like, limit, offset),
+            )
+        return await self.fetch_all(
+            "SELECT * FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset)
+        )
+
+    async def admin_tasks(
+        self, status: str | None = None, kind: str | None = None, limit: int = 50, offset: int = 0
+    ) -> list[aiosqlite.Row]:
+        sql = "SELECT t.*, u.username AS owner_username FROM tasks t LEFT JOIN users u ON u.id=t.owner_id WHERE 1=1"
+        params: list[Any] = []
+        if status:
+            sql += " AND t.status=?"
+            params.append(status)
+        if kind:
+            sql += " AND t.kind=?"
+            params.append(kind)
+        sql += " ORDER BY t.id DESC LIMIT ? OFFSET ?"
+        params += [limit, offset]
+        return await self.fetch_all(sql, params)
+
+    async def admin_pending_submissions(self, limit: int = 100) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            """
+            SELECT s.*, t.title, t.kind, t.price, t.link, u.username, u.first_name, u.balance
+            FROM submissions s
+            JOIN tasks t ON t.id = s.task_id
+            LEFT JOIN users u ON u.id = s.user_id
+            WHERE s.status='pending' ORDER BY s.id DESC LIMIT ?
+            """,
+            (limit,),
+        )
+
+    async def admin_checks(self, limit: int = 100) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            """
+            SELECT c.*, u.username FROM checks c LEFT JOIN users u ON u.id=c.owner_id
+            ORDER BY c.id DESC LIMIT ?
+            """,
+            (limit,),
+        )
+
+    async def admin_topups(self, limit: int = 100) -> list[aiosqlite.Row]:
+        return await self.fetch_all(
+            "SELECT tp.*, u.username FROM topups tp LEFT JOIN users u ON u.id=tp.user_id"
+            " ORDER BY tp.id DESC LIMIT ?",
+            (limit,),
+        )
 
 
 DB = Database(str(CONFIG.db_path))

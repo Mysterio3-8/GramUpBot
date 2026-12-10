@@ -1,12 +1,21 @@
 """Старт, приветствие, главное меню."""
 from __future__ import annotations
 
+import hashlib
+import html
 import logging
+import time
 from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import CallbackQuery, FSInputFile, Message
+from aiogram.types import (
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
 from ..config import ASSETS_DIR, BRAND, CONFIG
 from ..db import DB
@@ -47,6 +56,9 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
     elif payload.startswith("check_"):
         await _claim_check_flow(message, payload[6:])
         return
+    elif payload.startswith("web_"):
+        await _web_login_flow(message, payload[4:])
+        return
 
     await DB.ensure_user(
         message.from_user.id, message.from_user.username, message.from_user.first_name, ref_id
@@ -65,6 +77,85 @@ async def _claim_check_flow(message: Message, code: str) -> None:
         await message.answer("😔 Чек уже разобрали. Спросите новый у отправителя.")
     else:
         await message.answer("Чек не найден.")
+
+
+def _code_digest(code: str) -> str:
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+async def _web_login_flow(message: Message, code: str) -> None:
+    """Вход в веб-админку: /start web_<код> из браузера.
+
+    Показываем, откуда пришёл запрос, и просим подтвердить кнопкой: так чужой
+    человек не сможет авторизовать свой браузер, подсунув админу ссылку.
+    """
+    await DB.ensure_user(message.from_user.id, message.from_user.username, message.from_user.first_name)
+    user_id = message.from_user.id
+    if len(code) < 16:
+        await message.answer("Ссылка входа неполная. Откройте админку и нажмите «Войти» заново.")
+        return
+    if user_id not in CONFIG.admin_ids:
+        await message.answer("⛔ Веб-админка доступна только администраторам бота.")
+        await DB.audit(user_id, "login.bot_denied", target="web")
+        return
+
+    digest = _code_digest(code)
+    row = await DB.fetch_one(
+        "SELECT * FROM web_login_codes WHERE code_hash=? AND expires_at>=?",
+        (digest, int(time.time())),
+    )
+    if row is None:
+        await message.answer(
+            "⌛ Код входа истёк. Вернитесь на страницу админки и нажмите «Войти через Telegram» ещё раз."
+        )
+        return
+    if row["approved_at"]:
+        await message.answer("Код уже подтверждён. Страница админки должна открыться сама.")
+        return
+
+    ip = html.escape(str(row["ip"] or "неизвестен"))
+    ua = html.escape(str(row["ua"] or "неизвестен")[:160])
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Подтвердить вход", callback_data=f"webok:{digest[:40]}")],
+        ]
+    )
+    await message.answer(
+        "🖥 <b>Вход в админку</b>\n\n"
+        f"IP: <code>{ip}</code>\n"
+        f"Браузер: <code>{ua}</code>\n\n"
+        "Если это вы — подтвердите вход. Если запрос не ваш, просто проигнорируйте сообщение.",
+        reply_markup=kb,
+    )
+
+
+@router.callback_query(F.data.startswith("webok:"))
+async def cb_web_login_ok(call: CallbackQuery) -> None:
+    user_id = call.from_user.id
+    if user_id not in CONFIG.admin_ids:
+        await call.answer("Доступ запрещён", show_alert=True)
+        return
+    prefix = (call.data or "")[6:]
+    if len(prefix) < 32:
+        await call.answer("Некорректный код", show_alert=True)
+        return
+    approved = await DB.approve_login_code_by_prefix(prefix, user_id)
+    if not approved:
+        await call.answer("Код истёк или уже использован", show_alert=True)
+        try:
+            await call.message.edit_reply_markup(reply_markup=None)
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    await DB.audit(user_id, "login.bot_approved", target="web")
+    await call.answer("Вход подтверждён")
+    try:
+        await call.message.edit_text(
+            "✅ <b>Вход подтверждён</b>\n\nВернитесь на страницу админки — она откроется сама.\n"
+            "Если браузер не тот, закройте все сессии в разделе «Аудит»."
+        )
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @router.message(Command("menu"))

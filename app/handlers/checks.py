@@ -13,6 +13,7 @@ from ..db import DB
 from ..keyboards import check_menu, verify_menu
 from .. import texts as T
 from ..services import levels
+from ..services import wallet
 from ..services.media import answer_card
 
 router = Router()
@@ -25,6 +26,8 @@ class CheckState(StatesGroup):
 
 async def _limit_state(user_id: int) -> tuple[int | None, int]:
     """(дневной лимит уровня или None, сколько уже создано чеков за сутки)."""
+    if wallet.unlimited(user_id):
+        return None, 0
     user = await DB.get_user(user_id)
     if not user:
         return None, 0
@@ -56,7 +59,7 @@ async def _show_menu(target: Message, user_id: int) -> None:
             brand=BRAND.name,
             cur=BRAND.currency,
             limit=await _limit_label(user_id),
-            available=T.fmt(max(balance, 0)),
+            available=wallet.fmt_balance(user_id, max(balance, 0)),
         ),
         reply_markup=check_menu(),
     )
@@ -113,8 +116,11 @@ async def process_amount(message: Message, state: FSMContext) -> None:
     if amount < 1000:
         await message.answer("Минимальная сумма чека — 1 000.")
         return
-    if int(user["balance"]) < amount:
-        await message.answer(f"Недостаточно средств. На балансе: {T.fmt(int(user['balance']))} {BRAND.currency}")
+    if not wallet.can_afford(message.from_user.id, int(user["balance"]), amount):
+        await message.answer(
+            f"Недостаточно средств. На балансе: "
+            f"{wallet.fmt_balance(message.from_user.id, int(user['balance']))} {BRAND.currency}"
+        )
         return
     limit, spent = await _limit_state(message.from_user.id)
     if limit is not None:
@@ -152,7 +158,7 @@ async def process_qty(message: Message, state: FSMContext) -> None:
         await message.answer("Слишком маленькая сумма на человека.")
         return
 
-    await DB.add_balance(message.from_user.id, -amount)
+    await wallet.charge(message.from_user.id, amount)
     code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")
     await DB.create_check(message.from_user.id, amount, qty, per_user, code)
     await state.clear()

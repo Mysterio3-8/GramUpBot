@@ -19,6 +19,7 @@ from ..keyboards import (
 )
 from .. import texts as T
 from ..services import tasks as task_service
+from ..services import wallet
 from ..services.media import answer_card
 
 router = Router()
@@ -45,10 +46,11 @@ class AdState(StatesGroup):
 async def show_menu(target: Message) -> None:
     user = await DB.get_user(target.from_user.id) if hasattr(target, "from_user") else None
     balance = int(user["balance"]) if user else 0
+    user_id = target.from_user.id if hasattr(target, "from_user") else 0
     await answer_card(
         target,
         "03_promote",
-        T.ADVERTISE_MENU.format(balance=T.fmt(balance), cur=BRAND.currency),
+        T.ADVERTISE_MENU.format(balance=wallet.fmt_balance(user_id, balance), cur=BRAND.currency),
         reply_markup=advertise_menu(balance),
     )
 
@@ -323,11 +325,11 @@ async def process_auto_qty(message: Message, state: FSMContext) -> None:
     title = str(data["auto_title"])
     total = int(price * qty * (1 + CONFIG.platform_fee_percent / 100))
     user = await DB.get_user(message.from_user.id)
-    if not user or int(user["balance"]) < total:
+    if not user or not wallet.can_afford(message.from_user.id, int(user["balance"]), total):
         await message.answer(
             f"💳 Недостаточно средств для одного авто-задания.\n\n"
             f"Нужно на каждый пост: <b>{T.fmt(total)} {BRAND.currency}</b>\n"
-            f"На балансе: {T.fmt(int(user['balance']) if user else 0)} {BRAND.currency}",
+            f"На балансе: {wallet.fmt_balance(message.from_user.id, int(user['balance']) if user else 0)} {BRAND.currency}",
             reply_markup=back_only(),
         )
         await state.clear()
@@ -366,7 +368,7 @@ async def on_channel_post(message: Message, bot: Bot) -> None:
 
     total = int(price * qty * (1 + CONFIG.platform_fee_percent / 100))
     owner = await DB.get_user(owner_id)
-    if not owner or int(owner["balance"]) < total:
+    if not owner or not wallet.can_afford(owner_id, int(owner["balance"]), total):
         await DB.set_setting(f"auto:{chat.id}", "0")
         try:
             await bot.send_message(
@@ -379,7 +381,7 @@ async def on_channel_post(message: Message, bot: Bot) -> None:
         return
 
     link = f"https://t.me/{chat.username}/{message.message_id}"
-    await DB.add_balance(owner_id, -total)
+    await wallet.charge(owner_id, total)
     await DB.create_task(
         owner_id=owner_id,
         kind="post",
@@ -509,17 +511,17 @@ async def process_qty(message: Message, state: FSMContext) -> None:
     user = await DB.get_user(message.from_user.id)
     balance = int(user["balance"]) if user else 0
 
-    if balance < total:
+    if not wallet.can_afford(message.from_user.id, balance, total):
         await message.answer(
             f"💳 Недостаточно средств.\n\n"
             f"Нужно: <b>{T.fmt(total)} {BRAND.currency}</b>\n"
-            f"На балансе: {T.fmt(balance)} {BRAND.currency}",
+            f"На балансе: {wallet.fmt_balance(message.from_user.id, balance)} {BRAND.currency}",
             reply_markup=back_only(),
         )
         await state.clear()
         return
 
-    await DB.add_balance(message.from_user.id, -total)
+    await wallet.charge(message.from_user.id, total)
     await DB.create_task(
         owner_id=message.from_user.id,
         kind=data["kind"],
