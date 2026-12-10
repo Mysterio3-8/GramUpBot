@@ -45,10 +45,12 @@ def _redirect(path: str, *, ok: str = "", err: str = "") -> web.Response:
 
     q = ""
     if ok:
-        q = "?ok=" + quote(ok[:200])
+        q = "ok=" + quote(ok[:200])
     elif err:
-        q = "?err=" + quote(err[:200])
-    raise web.HTTPFound(path + q)
+        q = "err=" + quote(err[:200])
+    if q:
+        path += ("&" if "?" in path else "?") + q
+    raise web.HTTPFound(path)
 
 
 def _render(request: web.Request, page: str, status: int = 200) -> web.Response:
@@ -381,7 +383,7 @@ async def support_reply(request: web.Request) -> web.StreamResponse:
     text = (form.get("text") or "").strip()
     if not text:
         _redirect(f"/support?user={uid}", err="Пустой ответ")
-    bot: Bot = request.app["bot"]
+    bot: Bot = request.app.get("help_bot") or request.app["bot"]
     actor = int(session["user_id"])
     try:
         await bot.send_message(uid, text)
@@ -478,13 +480,15 @@ async def healthz(request: web.Request) -> web.StreamResponse:
 async def on_startup(app: web.Application) -> None:
     await DB.init()
     app["bot"] = Bot(token=CONFIG.token)
+    app["help_bot"] = Bot(token=CONFIG.help_token) if CONFIG.help_token else None
     log.info("admin panel started on %s:%s (admins=%s)", HOST, PORT, CONFIG.admin_ids)
 
 
 async def on_cleanup(app: web.Application) -> None:
-    bot = app.get("bot")
-    if bot is not None:
-        await bot.session.close()
+    for key in ("bot", "help_bot"):
+        bot = app.get(key)
+        if bot is not None:
+            await bot.session.close()
 
 
 def create_app() -> web.Application:

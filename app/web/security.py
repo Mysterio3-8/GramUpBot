@@ -128,7 +128,9 @@ def same_origin(request: web.Request) -> bool:
     if site and site not in {"same-origin", "none"}:
         return False
     origin = request.headers.get("Origin")
-    if origin:
+    # Chrome присылает Origin: null, если страница отдаёт Referrer-Policy: no-referrer.
+    # CSRF-токен всё равно проверяется отдельно, поэтому null не блокируем.
+    if origin and origin != "null":
         host = request.headers.get("Host", "")
         if origin.split("://", 1)[-1] != host:
             return False

@@ -308,7 +308,7 @@ class Database:
         db = await self._connect()
         try:
             cur = await db.execute(
-                "SELECT COALESCE(SUM(amount),0) s FROM settings WHERE key LIKE ?",
+                "SELECT COALESCE(SUM(CAST(value AS INTEGER)),0) s FROM settings WHERE key LIKE ?",
                 (f"ref_total:{user_id}:%",),
             )
             return int((await cur.fetchone())["s"])

@@ -4,11 +4,14 @@ from __future__ import annotations
 import secrets
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
     LabeledPrice,
     Message,
     PreCheckoutQuery,
@@ -133,8 +136,6 @@ async def cb_levels_info(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "cab:lang")
 async def cb_lang(call: CallbackQuery) -> None:
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-
     user = await DB.get_user(call.from_user.id)
     current = user["lang"] if user else "ru"
     kb = InlineKeyboardMarkup(
@@ -156,13 +157,8 @@ async def cb_lang_set(call: CallbackQuery) -> None:
     await call.message.answer("🌐 Язык сохранён." if lang == "ru" else "🌐 Language saved.")
 
 
-@router.callback_query(F.data == "cab:notify")
-async def cb_notify(call: CallbackQuery) -> None:
-    user = await DB.get_user(call.from_user.id)
-    enabled = bool(user["notify"]) if user else True
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-
-    kb = InlineKeyboardMarkup(
+def _notify_kb(enabled: bool) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(
                 text="🔔 Включены" if enabled else "🔕 Отключены",
@@ -171,7 +167,16 @@ async def cb_notify(call: CallbackQuery) -> None:
             [InlineKeyboardButton(text="⬅️ Назад", callback_data="cab:menu")],
         ]
     )
-    await call.message.answer("Уведомления о новых заданиях и начислениях.", reply_markup=kb)
+
+
+@router.callback_query(F.data == "cab:notify")
+async def cb_notify(call: CallbackQuery) -> None:
+    user = await DB.get_user(call.from_user.id)
+    enabled = bool(user["notify"]) if user else True
+    await call.message.answer(
+        "Уведомления о новых заданиях и начислениях.",
+        reply_markup=_notify_kb(enabled),
+    )
     await call.answer()
 
 
@@ -181,6 +186,10 @@ async def cb_notify_toggle(call: CallbackQuery) -> None:
     new_value = 0 if (user and user["notify"]) else 1
     await DB.set_field(call.from_user.id, "notify", new_value)
     await call.answer("Включены" if new_value else "Отключены")
+    try:
+        await call.message.edit_reply_markup(reply_markup=_notify_kb(bool(new_value)))
+    except TelegramBadRequest:
+        pass
 
 
 # ---------------- пополнение ----------------

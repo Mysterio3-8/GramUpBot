@@ -146,3 +146,33 @@ def test_submission_dedup_and_reward():
         assert await db.confirm_submission(task_id, 11) is None
 
     asyncio.run(scenario())
+
+
+def test_refs_total_earned_sums_settings():
+    """Реферальный доход лежит в settings как отдельные ключи ref_total:<id>:*."""
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "test.db"))
+        await db.init()
+        await db.bump_setting_int("ref_total:55:task", 700)
+        await db.bump_setting_int("ref_total:55:topup", 300)
+        await db.bump_setting_int("ref_total:99:task", 5_000)
+        assert await db.refs_total_earned(55) == 1_000
+        assert await db.refs_total_earned(99) == 5_000
+        assert await db.refs_total_earned(1) == 0
+
+    asyncio.run(scenario())
+
+
+def test_same_origin_handles_null_origin():
+    """Referrer-Policy: no-referrer даёт Origin: null — CSRF-токен всё равно проверяется."""
+    from app.web import security as S
+
+    class Req:
+        def __init__(self, headers):
+            self.headers = headers
+
+    assert S.same_origin(Req({"Origin": "null", "Sec-Fetch-Site": "same-origin"})) is True
+    assert S.same_origin(Req({"Origin": "https://admin.example", "Host": "admin.example"})) is True
+    assert S.same_origin(Req({"Origin": "https://evil.example", "Host": "admin.example"})) is False
+    assert S.same_origin(Req({"Sec-Fetch-Site": "cross-site"})) is False
