@@ -20,12 +20,14 @@ CREATE TABLE IF NOT EXISTS users (
     username    TEXT,
     first_name  TEXT,
     balance     INTEGER NOT NULL DEFAULT 0,
+    bonus       INTEGER NOT NULL DEFAULT 0,  -- бесплатная часть баланса (стартовый бонус)
     xp          INTEGER NOT NULL DEFAULT 0,
     ref_id      INTEGER,
     lang        TEXT NOT NULL DEFAULT 'ru',
     notify      INTEGER NOT NULL DEFAULT 1,
     verified    INTEGER NOT NULL DEFAULT 0,
     banned      INTEGER NOT NULL DEFAULT 0,
+    sub_block_until INTEGER NOT NULL DEFAULT 0,  -- блок заданий за отписку раньше 7 суток
     created_at  INTEGER NOT NULL
 );
 
@@ -48,8 +50,9 @@ CREATE TABLE IF NOT EXISTS submissions (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id     INTEGER NOT NULL,
     user_id     INTEGER NOT NULL,
-    status      TEXT NOT NULL DEFAULT 'pending', -- pending|confirmed|rejected
+    status      TEXT NOT NULL DEFAULT 'pending', -- pending|confirmed|rejected|revoked
     reward      INTEGER NOT NULL,
+    hold_checked INTEGER NOT NULL DEFAULT 0,     -- проверена ли подписка через 7 суток
     created_at  INTEGER NOT NULL,
     decided_at  INTEGER,
     UNIQUE(task_id, user_id)
@@ -195,6 +198,38 @@ class Database:
         async with aiosqlite.connect(self._path) as db:
             await db.executescript(SCHEMA)
             await db.commit()
+            await self._migrate(db)
+
+    @staticmethod
+    async def _migrate(db: aiosqlite.Connection) -> None:
+        """Догоняющие миграции для баз, созданных до появления новых колонок."""
+        cur = await db.execute("PRAGMA table_info(users)")
+        cols = {str(row[1]) for row in await cur.fetchall()}
+        if "bonus" not in cols:
+            await db.execute("ALTER TABLE users ADD COLUMN bonus INTEGER NOT NULL DEFAULT 0")
+        if "sub_block_until" not in cols:
+            await db.execute(
+                "ALTER TABLE users ADD COLUMN sub_block_until INTEGER NOT NULL DEFAULT 0"
+            )
+        cur = await db.execute("PRAGMA table_info(submissions)")
+        sub_cols = {str(row[1]) for row in await cur.fetchall()}
+        if "hold_checked" not in sub_cols:
+            await db.execute(
+                "ALTER TABLE submissions ADD COLUMN hold_checked INTEGER NOT NULL DEFAULT 0"
+            )
+        # Существующим пользователям помечаем стартовый бонус как бесплатный:
+        # его нельзя отправлять чеками, но можно тратить на рекламу.
+        cur = await db.execute(
+            "SELECT u.id, u.balance, g.amount FROM users u"
+            " JOIN grants g ON g.user_id=u.id AND g.kind='start'"
+            " WHERE u.bonus=0"
+        )
+        for user_id, balance, amount in await cur.fetchall():
+            await db.execute(
+                "UPDATE users SET bonus=? WHERE id=?",
+                (min(int(balance), int(amount)), int(user_id)),
+            )
+        await db.commit()
 
     async def _connect(self) -> aiosqlite.Connection:
         db = await aiosqlite.connect(self._path)
@@ -233,9 +268,17 @@ class Database:
                 if not await cur.fetchone():
                     ref_id = None
             await db.execute(
-                "INSERT INTO users(id, username, first_name, ref_id, balance, created_at)"
-                " VALUES(?,?,?,?,?,?)",
-                (user_id, username, first_name, ref_id, CONFIG.start_bonus, now()),
+                "INSERT INTO users(id, username, first_name, ref_id, balance, bonus, created_at)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (
+                    user_id,
+                    username,
+                    first_name,
+                    ref_id,
+                    CONFIG.start_bonus,
+                    CONFIG.start_bonus,
+                    now(),
+                ),
             )
             await db.execute(
                 "INSERT OR IGNORE INTO grants(user_id, kind, amount, created_at) VALUES(?,?,?,?)",
@@ -251,7 +294,41 @@ class Database:
         db = await self._connect()
         try:
             await db.execute("UPDATE users SET balance = balance + ? WHERE id=?", (amount, user_id))
+            # бонусная часть не может превышать баланс (например, после ручного списания)
+            await db.execute("UPDATE users SET bonus = MIN(bonus, balance) WHERE id=?", (user_id,))
             await db.commit()
+        finally:
+            await db.close()
+
+    async def spend(self, user_id: int, amount: int, *, real_only: bool = False) -> bool:
+        """Списать сумму с баланса.
+
+        `real_only=True` — только «реальные» TRON (заработанные или купленные),
+        стартовый бонус не трогаем: так его нельзя перевести чеком на другой
+        аккаунт. Возвращает False, если денег не хватает.
+        """
+        amount = int(amount)
+        if amount <= 0:
+            return True
+        db = await self._connect()
+        try:
+            cur = await db.execute("SELECT balance, bonus FROM users WHERE id=?", (user_id,))
+            row = await cur.fetchone()
+            if not row:
+                return False
+            balance = int(row["balance"])
+            bonus = int(row["bonus"] or 0)
+            available = balance - bonus if real_only else balance
+            if available < amount:
+                return False
+            new_balance = balance - amount
+            new_bonus = bonus if real_only else max(0, bonus - amount)
+            await db.execute(
+                "UPDATE users SET balance=?, bonus=? WHERE id=?",
+                (new_balance, min(new_bonus, new_balance), user_id),
+            )
+            await db.commit()
+            return True
         finally:
             await db.close()
 
@@ -453,6 +530,57 @@ class Database:
             await db.execute("UPDATE tasks SET done = done + 1 WHERE id=?", (task_id,))
             await db.commit()
             return row
+        finally:
+            await db.close()
+
+    async def due_holds(self, cutoff: int, limit: int = 50) -> list[aiosqlite.Row]:
+        """Подтверждённые подписки, у которых истёк срок удержания (обычно 7 суток)."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                """
+                SELECT s.id AS submission_id, s.user_id, s.reward,
+                       t.id AS task_id, t.chat_id, t.title, t.kind,
+                       COALESCE(s.decided_at, s.created_at) AS confirmed_at
+                FROM submissions s
+                JOIN tasks t ON t.id = s.task_id
+                WHERE s.status='confirmed' AND s.hold_checked=0
+                  AND t.kind IN ('channel', 'group') AND t.chat_id IS NOT NULL
+                  AND COALESCE(s.decided_at, s.created_at) <= ?
+                ORDER BY s.id LIMIT ?
+                """,
+                (cutoff, limit),
+            )
+            return list(await cur.fetchall())
+        finally:
+            await db.close()
+
+    async def resolve_hold(
+        self,
+        submission_id: int,
+        user_id: int,
+        reward: int,
+        still_subscribed: bool,
+        block_until: int,
+    ) -> None:
+        """Отметить проверку. Если подписки нет — аннулировать награду и заблокировать задания."""
+        db = await self._connect()
+        try:
+            if still_subscribed:
+                await db.execute(
+                    "UPDATE submissions SET hold_checked=1 WHERE id=?", (submission_id,)
+                )
+            else:
+                await db.execute(
+                    "UPDATE submissions SET hold_checked=1, status='revoked' WHERE id=?",
+                    (submission_id,),
+                )
+                await db.execute(
+                    "UPDATE users SET balance=MAX(0, balance-?),"
+                    " bonus=MIN(bonus, MAX(0, balance-?)), sub_block_until=? WHERE id=?",
+                    (reward, reward, block_until, user_id),
+                )
+            await db.commit()
         finally:
             await db.close()
 

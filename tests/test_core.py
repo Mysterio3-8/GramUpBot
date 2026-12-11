@@ -176,3 +176,63 @@ def test_same_origin_handles_null_origin():
     assert S.same_origin(Req({"Origin": "https://admin.example", "Host": "admin.example"})) is True
     assert S.same_origin(Req({"Origin": "https://evil.example", "Host": "admin.example"})) is False
     assert S.same_origin(Req({"Sec-Fetch-Site": "cross-site"})) is False
+
+
+def test_start_bonus_cannot_be_sent_by_check():
+    """Стартовый бонус тратится на рекламу, но чеком не переводится."""
+
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "test.db"))
+        await db.init()
+        user = await db.ensure_user(20, "new", "New")
+        start = CONFIG.start_bonus
+        assert int(user["balance"]) == start
+        assert int(user["bonus"]) == start
+
+        # чек из чистого бонуса создать нельзя
+        assert await db.spend(20, 1_000, real_only=True) is False
+        # а на рекламу бонус тратится первым
+        assert await db.spend(20, 1_000) is True
+        user = await db.get_user(20)
+        assert int(user["balance"]) == start - 1_000
+        assert int(user["bonus"]) == start - 1_000
+
+        # заработал 3 000 — только эта часть доступна чекам
+        await db.add_balance(20, 3_000)
+        user = await db.get_user(20)
+        assert int(user["balance"]) - int(user["bonus"]) == 3_000
+        assert await db.spend(20, 3_000, real_only=True) is True
+        user = await db.get_user(20)
+        assert int(user["balance"]) == start - 1_000
+        assert int(user["bonus"]) == start - 1_000
+
+    asyncio.run(scenario())
+
+
+def test_bonus_migration_for_old_database():
+    """База без колонки bonus получает её и помечает стартовый бонус."""
+
+    async def scenario():
+        import sqlite3
+
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        path = os.path.join(tmp, "old.db")
+        db = Database(path)
+        await db.init()
+        con = sqlite3.connect(path)
+        con.execute("ALTER TABLE users DROP COLUMN bonus")
+        con.execute("INSERT INTO users(id, balance, created_at) VALUES(21, 7000, 0)")
+        con.execute(
+            "INSERT INTO grants(user_id, kind, amount, created_at) VALUES(21, 'start', 5000, 0)"
+        )
+        con.commit()
+        con.close()
+
+        await db.init()
+        row = await db.get_user(21)
+        assert int(row["bonus"]) == 5_000
+        # остаток сверх бонуса — реальные TRON
+        assert int(row["balance"]) - int(row["bonus"]) == 2_000
+
+    asyncio.run(scenario())

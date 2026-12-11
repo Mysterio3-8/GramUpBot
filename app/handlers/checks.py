@@ -55,7 +55,6 @@ async def _show_menu(target: Message, user_id: int) -> None:
     if not user or not user["verified"]:
         await target.answer(T.CHECK_GATE, reply_markup=verify_menu())
         return
-    balance = int(user["balance"])
     await answer_card(
         target,
         "05_checks",
@@ -63,7 +62,7 @@ async def _show_menu(target: Message, user_id: int) -> None:
             brand=BRAND.name,
             cur=BRAND.currency,
             limit=await _limit_label(user_id),
-            available=wallet.fmt_balance(user_id, max(balance, 0)),
+            available=wallet.fmt_balance(user_id, wallet.real_balance(user)),
         ),
         reply_markup=check_menu(),
     )
@@ -120,10 +119,12 @@ async def process_amount(message: Message, state: FSMContext) -> None:
     if amount < 1000:
         await message.answer("Минимальная сумма чека — 1 000.")
         return
-    if not wallet.can_afford(message.from_user.id, int(user["balance"]), amount):
+    if not wallet.can_afford_real(message.from_user.id, user, amount):
         await message.answer(
-            f"Недостаточно средств. На балансе: "
-            f"{wallet.fmt_balance(message.from_user.id, int(user['balance']))} {BRAND.currency}"
+            f"Недостаточно средств для чека.\n"
+            f"На балансе: <b>{wallet.fmt_balance(message.from_user.id, int(user['balance']))} {BRAND.currency}</b>, "
+            f"из них можно отправить: <b>{wallet.fmt_balance(message.from_user.id, wallet.real_balance(user))} {BRAND.currency}</b>.\n\n"
+            "Стартовый бонус нельзя перевести чеком — заработайте на заданиях или пополните баланс."
         )
         return
     limit, spent = await _limit_state(message.from_user.id)
@@ -162,7 +163,13 @@ async def process_qty(message: Message, state: FSMContext) -> None:
         await message.answer("Слишком маленькая сумма на человека.")
         return
 
-    await wallet.charge(message.from_user.id, amount)
+    if not await wallet.charge_real(message.from_user.id, amount):
+        await state.clear()
+        await message.answer(
+            "Недостаточно средств для чека: стартовый бонус нельзя отправить чеком.\n"
+            "Заработайте на заданиях или пополните баланс."
+        )
+        return
     code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")
     await DB.create_check(message.from_user.id, amount, qty, per_user, code)
     await state.clear()

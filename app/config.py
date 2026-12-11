@@ -75,6 +75,9 @@ class Config:
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))
     referral_topup_percent: float = float(os.getenv("REFERRAL_TOPUP_PERCENT", "10"))
     referral_task_percent: float = float(os.getenv("REFERRAL_TASK_PERCENT", "3"))
+    # Бонус за первое пополнение друга. Держим его размером со стартовый бонус:
+    # 5 000 + 10% с пополнения = ~15% от 90 000 TRON при комиссии платформы 20%.
+    referral_bonus: int = int(os.getenv("REFERRAL_BONUS", "5000"))
     task_page_size: int = 10
 
     @property

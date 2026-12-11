@@ -34,15 +34,14 @@ async def send_welcome(message: Message) -> None:
     gif = ASSETS_DIR / "brand" / "welcome.gif"
     try:
         if video.exists():
-            await message.answer_animation(FSInputFile(video), caption=text)
+            await message.answer_animation(FSInputFile(video), caption=text, reply_markup=main_menu())
         elif gif.exists():
-            await message.answer_animation(FSInputFile(gif), caption=text)
+            await message.answer_animation(FSInputFile(gif), caption=text, reply_markup=main_menu())
         else:
-            await message.answer(text)
+            await message.answer(text, reply_markup=main_menu())
     except Exception:  # noqa: BLE001 - ассет может быть битым/отсутствовать
         log.exception("welcome asset failed")
-        await message.answer(text)
-    await message.answer(T.MAIN_MENU_HINT, reply_markup=main_menu())
+        await message.answer(text, reply_markup=main_menu())
 
 
 @router.message(CommandStart(), F.chat.type == "private")
@@ -184,7 +183,7 @@ async def show_earn(message: Message) -> None:
     await answer_card(
         message,
         "02_earn",
-        f"⚡ <b>Заработок</b>\n\n{T.EARN_MENU}",
+        f"{T.EARN_MENU}",
         reply_markup=earn_menu(counts),
     )
 

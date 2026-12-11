@@ -46,7 +46,13 @@ def main_menu() -> ReplyKeyboardMarkup:
 
 
 def back_only() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")]])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")]])
+
+
+def cancel_only() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Отмена", callback_data="ad:cancel")]]
+    )
 
 
 def earn_menu(counts: dict[str, int]) -> InlineKeyboardMarkup:
@@ -61,8 +67,8 @@ def earn_menu(counts: dict[str, int]) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=label("bot"), callback_data="earn:bot:0")],
         [InlineKeyboardButton(text=label("reaction"), callback_data="earn:reaction:0"),
          InlineKeyboardButton(text=label("boost"), callback_data="earn:boost:0")],
-        [InlineKeyboardButton(text="📜 Правила", callback_data="info:rules")],
-        [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+        [InlineKeyboardButton(text="📋 Правила", callback_data="info:rules")],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -78,7 +84,7 @@ def advertise_menu(balance: int) -> InlineKeyboardMarkup:
              InlineKeyboardButton(text="❤️ Реакции", callback_data="ad:new:reaction")],
             [InlineKeyboardButton(text="⚙️ Настройки Авто-заданий", callback_data="ad:auto")],
             [InlineKeyboardButton(text="🗂 Мои задания", callback_data="ad:tasks:active")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
         ]
     )
 
@@ -95,7 +101,7 @@ def task_keyboard(task_id: int, link: str, kind: str, subscribed: bool = False) 
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=action, url=link)],
-            [InlineKeyboardButton(text="✅ Проверить", callback_data=f"earn:check:{task_id}")],
+            [InlineKeyboardButton(text="🔄 Проверить", callback_data=f"earn:check:{task_id}")],
         ]
     )
 
@@ -108,7 +114,7 @@ def post_open(link: str) -> InlineKeyboardMarkup:
 
 def earn_back() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")]]
+        inline_keyboard=[[InlineKeyboardButton(text="🔙 Назад", callback_data="menu:earn")]]
     )
 
 
@@ -152,11 +158,11 @@ def tasks_list(rows, kind: str, page: int, pages: int) -> InlineKeyboardMarkup:
         [
             InlineKeyboardButton(text="1", callback_data=f"earn:{kind}:0"),
             InlineKeyboardButton(
-                text="‹", callback_data=f"earn:{kind}:{max(page - 1, 0)}"
+                text="<", callback_data=f"earn:{kind}:{max(page - 1, 0)}"
             ),
             InlineKeyboardButton(text=str(page + 1), callback_data="noop"),
             InlineKeyboardButton(
-                text="›", callback_data=f"earn:{kind}:{min(page + 1, pages - 1)}"
+                text=">", callback_data=f"earn:{kind}:{min(page + 1, pages - 1)}"
             ),
             InlineKeyboardButton(text=str(pages), callback_data=f"earn:{kind}:{pages - 1}"),
         ]
@@ -165,11 +171,11 @@ def tasks_list(rows, kind: str, page: int, pages: int) -> InlineKeyboardMarkup:
         buttons.append(
             [
                 InlineKeyboardButton(
-                    text="🚩 Пожаловаться", callback_data=f"earn:report:{kind}:{page}"
+                    text="❌ Пожаловаться", callback_data=f"earn:report:{kind}:{page}"
                 )
             ]
         )
-    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")])
+    buttons.append([InlineKeyboardButton(text="🔙 Назад", callback_data="menu:earn")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -182,8 +188,8 @@ def tasks_footer(page: int, pages: int, kind: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             nav_row,
-            [InlineKeyboardButton(text="🚩 Пожаловаться", callback_data=f"earn:report:{kind}:{page}")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:earn")],
+            [InlineKeyboardButton(text="❌ Пожаловаться", callback_data=f"earn:report:{kind}:{page}")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:earn")],
         ]
     )
 
@@ -198,7 +204,7 @@ def report_tasks_menu(rows, kind: str, page: int) -> InlineKeyboardMarkup:
         ]
         for row in rows
     ]
-    buttons.append([InlineKeyboardButton(text="⬅️ Назад", callback_data=f"earn:{kind}:{page}")])
+    buttons.append([InlineKeyboardButton(text="🔙 Назад", callback_data=f"earn:{kind}:{page}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -210,7 +216,7 @@ def report_reasons(task_id: int, kind: str, page: int) -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="🔗 Нерабочая ссылка", callback_data=f"earn:rpr:{task_id}:broken")],
             [InlineKeyboardButton(text="✍️ Другая причина", callback_data=f"earn:rpr:{task_id}:other")],
             [InlineKeyboardButton(text="🙈 Скрыть задание для меня", callback_data=f"earn:hide:{task_id}")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data=f"earn:{kind}:{page}")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data=f"earn:{kind}:{page}")],
         ]
     )
 
@@ -230,7 +236,7 @@ def cabinet_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="🗂 Мои задания", callback_data="ad:tasks:active")],
             [InlineKeyboardButton(text="🌐 Изменить язык", callback_data="cab:lang"),
              InlineKeyboardButton(text="🔔 Уведомления", callback_data="cab:notify")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
         ]
     )
 
@@ -245,7 +251,7 @@ def topup_menu(tron_per_star: int) -> InlineKeyboardMarkup:
         for stars in packs
     ]
     rows.append([InlineKeyboardButton(text="✏️ Другая сумма", callback_data="topup:custom")])
-    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")])
+    rows.append([InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -253,7 +259,7 @@ def levels_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="ℹ️ Информация об уровнях", callback_data="cab:levels_info")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="cab:menu")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="cab:menu")],
         ]
     )
 
@@ -262,7 +268,7 @@ def referral_menu(link: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="🔗 Поделиться ссылкой", url=f"https://t.me/share/url?url={link}")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="cab:menu")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="cab:menu")],
         ]
     )
 
@@ -281,7 +287,7 @@ def my_tasks_menu(status: str = "active") -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="❤️ Проверка заданий (реакции)", callback_data="ad:pending:reaction")],
             [InlineKeyboardButton(text="🤖 Проверка заданий (боты)", callback_data="ad:pending:bot")],
             [InlineKeyboardButton(text="➕ Создать новое задание", callback_data="ad:new:channel")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:advertise")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:advertise")],
         ]
     )
 
@@ -303,7 +309,7 @@ def check_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="🎟 Создать чек", callback_data="check:create")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
         ]
     )
 
@@ -312,7 +318,7 @@ def verify_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="🛡 Пройти верификацию", callback_data="check:verify")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="check:menu")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="check:menu")],
         ]
     )
 
@@ -327,7 +333,7 @@ def forced_sub_menu(groups: list[tuple[int, str]] | None = None) -> InlineKeyboa
         for chat_id, title in (groups or [])
     ]
     rows.append([InlineKeyboardButton(text="➕ Добавить группу", url=add_to_group_url())])
-    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")])
+    rows.append([InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -355,7 +361,7 @@ def group_panel_menu() -> InlineKeyboardMarkup:
 
 def group_panel_back() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:panel")]]
+        inline_keyboard=[[InlineKeyboardButton(text="🔙 Назад", callback_data="fs:panel")]]
     )
 
 
@@ -367,9 +373,9 @@ def links_menu() -> InlineKeyboardMarkup:
             [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
             [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
             [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
-            [InlineKeyboardButton(text="📜 Правила", callback_data="info:rules")],
+            [InlineKeyboardButton(text="📋 Правила", callback_data="info:rules")],
             [InlineKeyboardButton(text="🔐 Политика конфиденциальности", url=BRAND.privacy_link)],
             [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
-            [InlineKeyboardButton(text="⬅️ Назад", callback_data="menu:main")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
         ]
     )

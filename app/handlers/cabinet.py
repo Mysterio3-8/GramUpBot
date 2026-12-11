@@ -81,7 +81,7 @@ async def cb_ref(call: CallbackQuery) -> None:
         T.REFERRAL.format(
             brand=BRAND.name,
             cur=BRAND.currency,
-            bonus=T.fmt(35_000),
+            bonus=T.fmt(CONFIG.referral_bonus),
             topup=level.ref_topup_pct,
             task=level.ref_task_pct,
             link=link,
@@ -279,9 +279,12 @@ async def on_paid(message: Message, bot: Bot) -> None:
         key = f"ref_first_topup:{message.from_user.id}"
         if not await DB.get_setting(key):
             await DB.set_setting(key, "1")
-            await DB.add_balance(int(user["ref_id"]), 35_000)
+            await DB.add_balance(int(user["ref_id"]), CONFIG.referral_bonus)
             try:
-                await bot.send_message(int(user["ref_id"]), f"🎁 Ваш друг пополнил баланс — начислено +{T.fmt(35_000)} {BRAND.currency}")
+                await bot.send_message(
+                    int(user["ref_id"]),
+                    f"🎁 Ваш друг пополнил баланс — начислено +{T.fmt(CONFIG.referral_bonus)} {BRAND.currency}",
+                )
             except Exception:  # noqa: BLE001
                 pass
 

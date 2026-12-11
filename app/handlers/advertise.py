@@ -14,6 +14,7 @@ from ..db import DB
 from ..keyboards import (
     advertise_menu,
     back_only,
+    cancel_only,
     my_tasks_menu,
     task_manage,
 )
@@ -35,18 +36,18 @@ KIND_TITLES = {
 
 # Минимальная цена за действие и рекомендованные значения (как у PR GRAM).
 KIND_MIN_PRICE = {
-    "channel": 500,
-    "group": 500,
-    "post": 100,
-    "bot": 500,
+    "channel": 1200,
+    "group": 1200,
+    "post": 300,
+    "bot": 10_000,
     "reaction": 100,
     "boost": 500,
 }
 KIND_PRICE_HINT = {
-    "channel": "например 1 000",
-    "group": "например 1 000",
+    "channel": "например 2 000",
+    "group": "например 1 500",
     "post": "например 300",
-    "bot": "например 2 500",
+    "bot": "например 10 000",
     "reaction": "например 200",
     "boost": "например 1 000",
 }
@@ -438,8 +439,20 @@ async def cb_new(call: CallbackQuery, state: FSMContext) -> None:
         "reaction": "Пришлите ссылку на пост, где нужны реакции.",
     }[kind]
     await call.message.answer(
-        f"{KIND_TITLES[kind]} — новое задание\n\n{hint}\n\n/cancel — отменить",
+        f"{KIND_TITLES[kind]} — новое задание\n\n{hint}",
+        reply_markup=cancel_only(),
     )
+    await call.answer()
+
+
+@router.callback_query(F.data == "ad:cancel")
+async def cb_cancel(call: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    try:
+        await call.message.delete()
+    except Exception:  # noqa: BLE001 - сообщение могло уже исчезнуть
+        pass
+    await call.message.answer("Отменено.", reply_markup=back_only())
     await call.answer()
 
 

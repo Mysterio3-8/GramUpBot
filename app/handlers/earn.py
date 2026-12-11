@@ -59,7 +59,7 @@ async def _render_message(message: Message, user_id: int, kind: str, page: int) 
         await _edit(message, T.TASKS_EMPTY, earn_back())
         return
 
-    text = T.TASKS_HEADER[kind].format(cur=BRAND.currency)
+    text = T.TASKS_HEADER[kind].format(cur=BRAND.currency, days=CONFIG.subscribe_hold_days)
     await _edit(message, text, tasks_list(rows, kind, page, pages))
 
 
@@ -83,7 +83,7 @@ async def cb_earn(call: CallbackQuery) -> None:
         counts = {k: await DB.tasks_count(k, call.from_user.id) for k in T.CATEGORIES}
         from ..keyboards import earn_menu
 
-        await call.message.answer(f"⚡ <b>Заработок</b>\n\n{T.EARN_MENU}", reply_markup=earn_menu(counts))
+        await call.message.answer(T.EARN_MENU, reply_markup=earn_menu(counts))
         await call.answer()
         return
     try:

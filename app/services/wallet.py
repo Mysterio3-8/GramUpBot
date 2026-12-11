@@ -3,6 +3,14 @@
 У администраторов бота баланс «бесконечный»: они могут создавать задания и чеки
 на любую сумму, но реальные деньги с баланса не списываются. Это нужно, чтобы
 владелец мог тестировать бота и выдавать крупные задания, не пополняя счёт.
+
+Баланс делится на две части:
+
+- **бонусная** (`users.bonus`) — стартовый бонус новичка. Его можно тратить на
+  рекламу, но нельзя отправлять чеками: иначе бонус с фермы аккаунтов собирался
+  бы на один счёт.
+- **реальная** (`balance - bonus`) — заработанное на заданиях и купленное за ⭐.
+  Только её можно переводить чеками.
 """
 from __future__ import annotations
 
@@ -29,9 +37,26 @@ def can_afford(user_id: int, balance: int, amount: int) -> bool:
     return unlimited(user_id) or int(balance) >= int(amount)
 
 
-async def charge(user_id: int, amount: int) -> None:
-    """Списать сумму с баланса. Админам баланс не уменьшаем."""
+def real_balance(user) -> int:
+    """Сколько TRON можно отправить чеком: баланс без стартового бонуса."""
+    return max(0, int(user["balance"]) - int(user["bonus"] or 0))
+
+
+def can_afford_real(user_id: int, user, amount: int) -> bool:
+    return unlimited(user_id) or real_balance(user) >= int(amount)
+
+
+async def charge(user_id: int, amount: int) -> bool:
+    """Списать сумму с баланса (бонус тратится первым). Админам — бесплатно."""
     amount = int(amount)
     if amount <= 0 or unlimited(user_id):
-        return
-    await DB.add_balance(user_id, -amount)
+        return True
+    return await DB.spend(user_id, amount)
+
+
+async def charge_real(user_id: int, amount: int) -> bool:
+    """Списать только реальные TRON — для чеков. Бонус остаётся нетронутым."""
+    amount = int(amount)
+    if amount <= 0 or unlimited(user_id):
+        return True
+    return await DB.spend(user_id, amount, real_only=True)

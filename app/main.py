@@ -5,6 +5,7 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -45,6 +46,7 @@ async def main() -> None:
 
     me = await bot.me()
     log.info("Запущен @%s (%s) · валюта %s", me.username, BRAND.name, BRAND.currency)
+    await bot.set_my_commands([BotCommand(command="start", description="Запустить бота")])
     await bot.delete_webhook(drop_pending_updates=True)
     await dp.start_polling(bot)
 
