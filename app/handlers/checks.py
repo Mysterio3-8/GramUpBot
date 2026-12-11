@@ -50,10 +50,19 @@ async def _limit_label(user_id: int) -> str:
     return f"{T.fmt(limit)} {BRAND.currency}/день · осталось {T.fmt(left)}"
 
 
+async def _show_verification(target: Message) -> None:
+    private_chat = target.chat.type == "private"
+    text = T.CHECK_GATE if private_chat else "Для создания чека откройте «Чеки» в личном чате с ботом."
+    await target.answer(text, reply_markup=verify_menu(private_chat=private_chat))
+
+
 async def _show_menu(target: Message, user_id: int) -> None:
     user = await DB.get_user(user_id)
+    if user and user["banned"]:
+        await target.answer("Чеки недоступны для этого аккаунта.")
+        return
     if not user or not user["verified"]:
-        await target.answer(T.CHECK_GATE, reply_markup=verify_menu())
+        await _show_verification(target)
         return
     await answer_card(
         target,
@@ -81,14 +90,18 @@ async def cb_menu(call: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "check:verify")
 async def cb_verify(call: CallbackQuery) -> None:
-    await DB.set_field(call.from_user.id, "verified", 1)
-    await call.answer("Верификация пройдена")
-    await call.message.answer("🛡 Аккаунт верифицирован. Теперь можно создавать чеки.")
+    # Старые сообщения должны открыть новый путь, а не менять флаг в БД.
     await _show_menu(call.message, call.from_user.id)
+    await call.answer()
 
 
 @router.callback_query(F.data == "check:create")
 async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
+    user = await DB.get_user(call.from_user.id)
+    if not user or not user["verified"] or user["banned"]:
+        await _show_menu(call.message, call.from_user.id)
+        await call.answer()
+        return
     limit, spent = await _limit_state(call.from_user.id)
     if limit == 0:
         await call.answer("Чеки недоступны на вашем уровне", show_alert=True)
@@ -103,7 +116,7 @@ async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(CheckState.amount)
     await call.message.answer(
         f"Введите сумму чека в {BRAND.currency}.\n"
-        f"Она спишется с баланса сразу.\n\n/cancel — отменить"
+        "Она спишется с баланса сразу."
     )
     await call.answer()
 
@@ -116,6 +129,10 @@ async def process_amount(message: Message, state: FSMContext) -> None:
         await message.answer("Введите число.")
         return
     user = await DB.get_user(message.from_user.id)
+    if not user or not user["verified"] or user["banned"]:
+        await state.clear()
+        await _show_menu(message, message.from_user.id)
+        return
     if amount < 1000:
         await message.answer("Минимальная сумма чека — 1 000.")
         return
@@ -163,15 +180,19 @@ async def process_qty(message: Message, state: FSMContext) -> None:
         await message.answer("Слишком маленькая сумма на человека.")
         return
 
-    if not await wallet.charge_real(message.from_user.id, amount):
+    code = secrets.token_urlsafe(12)
+    limit, _ = await _limit_state(message.from_user.id)
+    check_id = await DB.create_funded_check(
+        message.from_user.id, amount, qty, per_user, code, limit=limit,
+        unlimited=wallet.unlimited(message.from_user.id),
+    )
+    if check_id is None:
         await state.clear()
         await message.answer(
-            "Недостаточно средств для чека: стартовый бонус нельзя отправить чеком.\n"
+            "Чек не создан: стартовый бонус нельзя отправить чеком.\n"
             "Заработайте на заданиях или пополните баланс."
         )
         return
-    code = secrets.token_urlsafe(9).replace("-", "").replace("_", "")
-    await DB.create_check(message.from_user.id, amount, qty, per_user, code)
     await state.clear()
 
     link = f"https://t.me/{CONFIG.username}?start=check_{code}"

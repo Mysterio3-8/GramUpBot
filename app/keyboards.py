@@ -1,11 +1,14 @@
 """Клавиатуры. Reply-клавиатура повторяет структуру оригинала, но с нашим брендом."""
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
     ReplyKeyboardMarkup,
+    WebAppInfo,
 )
 
 from .config import BRAND, CONFIG
@@ -314,13 +317,17 @@ def check_menu() -> InlineKeyboardMarkup:
     )
 
 
-def verify_menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🛡 Пройти верификацию", callback_data="check:verify")],
-            [InlineKeyboardButton(text="🔙 Назад", callback_data="check:menu")],
-        ]
-    )
+def verify_menu(*, private_chat: bool = True) -> InlineKeyboardMarkup:
+    url = urlsplit(CONFIG.verify_webapp_url)
+    rows = []
+    if not private_chat:
+        rows.append([InlineKeyboardButton(text="Открыть бота", url=f"https://t.me/{CONFIG.username}")])
+    elif url.scheme == "https" and url.netloc and not url.username and not url.password:
+        rows.append([InlineKeyboardButton(
+            text="🛡 Пройти верификацию", web_app=WebAppInfo(url=CONFIG.verify_webapp_url)
+        )])
+    rows.append([InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def add_to_group_url() -> str:
@@ -368,14 +375,15 @@ def group_panel_back() -> InlineKeyboardMarkup:
 def links_menu() -> InlineKeyboardMarkup:
     from .config import BRAND, CONFIG
 
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
-            [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
-            [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
-            [InlineKeyboardButton(text="📋 Правила", callback_data="info:rules")],
-            [InlineKeyboardButton(text="🔐 Политика конфиденциальности", url=BRAND.privacy_link)],
-            [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
-            [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
-        ]
-    )
+    rows = [
+        [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
+        [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
+        [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
+        [InlineKeyboardButton(text="📋 Правила", callback_data="info:rules")],
+        [InlineKeyboardButton(text="🔐 Политика конфиденциальности", url=BRAND.privacy_link)],
+        [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
+        [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
+    ]
+    if BRAND.vk_link:
+        rows.insert(2, [InlineKeyboardButton(text="🔗 PR TRON во ВКонтакте", url=BRAND.vk_link)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)

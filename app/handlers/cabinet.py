@@ -29,7 +29,7 @@ from .. import texts as T
 from ..services import levels
 from ..services import wallet
 from ..services.media import answer_card
-from ..services.tasks import credit_topup
+from ..services.tasks import add_xp, pay_referral_topup
 
 router = Router()
 
@@ -221,7 +221,6 @@ async def cb_topup_custom(call: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(CabinetState.waiting_amount)
     await call.message.answer(
         f"Введите сумму в {BRAND.currency} (минимум {T.fmt(CONFIG.to_rate(CONFIG.min_topup_stars))}).\n"
-        "/cancel — отменить"
     )
     await call.answer()
 
@@ -255,40 +254,41 @@ async def _send_invoice(bot: Bot, chat_id: int, user_id: int, stars: int) -> Non
 
 @router.pre_checkout_query()
 async def pre_checkout(query: PreCheckoutQuery) -> None:
-    await query.answer(ok=True)
+    pending = query.currency == "XTR" and await DB.fetch_one(
+        "SELECT id FROM topups WHERE payload=? AND user_id=? AND stars=? AND status='pending'",
+        (query.invoice_payload, query.from_user.id, query.total_amount),
+    )
+    if pending:
+        await query.answer(ok=True)
+    else:
+        await query.answer(ok=False, error_message="Счёт устарел. Создайте новый в боте.")
 
 
 @router.message(F.successful_payment)
 async def on_paid(message: Message, bot: Bot) -> None:
     payment = message.successful_payment
     payload = payment.invoice_payload
-    row = await DB.complete_topup(payload)
+    if payment.currency != "XTR" or not message.from_user:
+        return
+    row = await DB.complete_topup(payload, user_id=message.from_user.id, stars=payment.total_amount)
     if not row:
         await message.answer("Платёж получен, но счёт не найден. Напишите в поддержку " + BRAND.support)
         return
     stars = int(row["stars"])
-    await credit_topup(int(row["user_id"]), stars, bot)
+    user_id = int(row["user_id"])
+    # The amount was posted atomically with settlement; don't credit it twice.
+    await add_xp(bot, user_id, stars * levels.XP_REWARDS["topup_per_star"])
+    await pay_referral_topup(user_id, stars)
     await message.answer(
         f"✅ Баланс пополнен на <b>{T.fmt(int(row['amount']))} {BRAND.currency}</b>\n"
         f"Оплачено: {stars} ⭐️",
         reply_markup=cabinet_menu(),
     )
-    # реферальный бонус за друга при первом пополнении
-    user = await DB.get_user(message.from_user.id)
-    if user and user["ref_id"]:
-        key = f"ref_first_topup:{message.from_user.id}"
-        if not await DB.get_setting(key):
-            await DB.set_setting(key, "1")
-            await DB.add_balance(int(user["ref_id"]), CONFIG.referral_bonus)
-            try:
-                await bot.send_message(
-                    int(user["ref_id"]),
-                    f"🎁 Ваш друг пополнил баланс — начислено +{T.fmt(CONFIG.referral_bonus)} {BRAND.currency}",
-                )
-            except Exception:  # noqa: BLE001
-                pass
-
-
-async def _placeholder_removed() -> None:
-    """Резерв: /cancel обрабатывается в advertise.py."""
-    return
+    if row["credited_ref"] is not None:
+        try:
+            await bot.send_message(
+                row["credited_ref"],
+                f"🎁 Ваш друг впервые пополнил баланс. Вам начислено {T.fmt(CONFIG.referral_bonus)} {BRAND.currency}.",
+            )
+        except TelegramBadRequest:
+            pass

@@ -6,10 +6,10 @@
 
 Баланс делится на две части:
 
-- **бонусная** (`users.bonus`) — стартовый бонус новичка. Его можно тратить на
+- **бонусная** (`users.bonus_balance`) — стартовый бонус новичка. Его можно тратить на
   рекламу, но нельзя отправлять чеками: иначе бонус с фермы аккаунтов собирался
   бы на один счёт.
-- **реальная** (`balance - bonus`) — заработанное на заданиях и купленное за ⭐.
+- **реальная** (`balance - bonus_balance`) — заработанное на заданиях и купленное за ⭐.
   Только её можно переводить чеками.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def can_afford(user_id: int, balance: int, amount: int) -> bool:
 
 def real_balance(user) -> int:
     """Сколько TRON можно отправить чеком: баланс без стартового бонуса."""
-    return max(0, int(user["balance"]) - int(user["bonus"] or 0))
+    return max(0, int(user["balance"]) - int(user["bonus_balance"] or 0))
 
 
 def can_afford_real(user_id: int, user, amount: int) -> bool:

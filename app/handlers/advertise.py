@@ -34,10 +34,10 @@ KIND_TITLES = {
     "reaction": "❤️ Реакции",
 }
 
-# Минимальная цена за действие и рекомендованные значения (как у PR GRAM).
+# Минимум за действие, отдельно от комиссии платформы.
 KIND_MIN_PRICE = {
-    "channel": 1200,
-    "group": 1200,
+    "channel": 1_200,
+    "group": 1_200,
     "post": 300,
     "bot": 10_000,
     "reaction": 100,
@@ -275,7 +275,7 @@ async def cb_auto_switch(call: CallbackQuery) -> None:
 async def cb_auto_add(call: CallbackQuery, state: FSMContext) -> None:
     await state.set_state(AdState.auto_link)
     await call.message.answer(
-        "Пришлите @username канала, где бот уже администратор.\n\n/cancel — отменить"
+        "Пришлите @username канала, где бот уже администратор."
     )
     await call.answer()
 
@@ -309,7 +309,7 @@ async def process_auto_link(message: Message, state: FSMContext, bot: Bot) -> No
     await message.answer(
         f"Канал: <b>{chat.title}</b>\n\n"
         f"Сколько {BRAND.currency} получает исполнитель за просмотр одного поста?\n"
-        f"Например: 300 · минимум 100"
+        f"Минимум: {T.fmt(KIND_MIN_PRICE['post'])}"
     )
 
 
@@ -320,8 +320,8 @@ async def process_auto_price(message: Message, state: FSMContext) -> None:
     except ValueError:
         await message.answer("Введите число, например 500")
         return
-    if price < 100:
-        await message.answer("Минимум 100 за выполнение.")
+    if price < KIND_MIN_PRICE["post"]:
+        await message.answer(f"Минимум {T.fmt(KIND_MIN_PRICE['post'])} за выполнение.")
         return
     await state.update_data(auto_price=price)
     await state.set_state(AdState.auto_qty)
@@ -387,8 +387,12 @@ async def on_channel_post(message: Message, bot: Bot) -> None:
         return
 
     total = int(price * qty * (1 + CONFIG.platform_fee_percent / 100))
-    owner = await DB.get_user(owner_id)
-    if not owner or not wallet.can_afford(owner_id, int(owner["balance"]), total):
+    link = f"https://t.me/{chat.username}/{message.message_id}"
+    task_id = await DB.create_funded_task(
+        owner_id, "post", chat.title or chat.username, link, chat.id,
+        price, qty, total, auto=1, unlimited=wallet.unlimited(owner_id),
+    )
+    if task_id is None:
         await DB.set_setting(f"auto:{chat.id}", "0")
         try:
             await bot.send_message(
@@ -399,19 +403,6 @@ async def on_channel_post(message: Message, bot: Bot) -> None:
         except Exception:  # noqa: BLE001
             pass
         return
-
-    link = f"https://t.me/{chat.username}/{message.message_id}"
-    await wallet.charge(owner_id, total)
-    await DB.create_task(
-        owner_id=owner_id,
-        kind="post",
-        title=chat.title or chat.username,
-        link=link,
-        chat_id=chat.id,
-        price=price,
-        qty=qty,
-        auto=1,
-    )
     try:
         await bot.send_message(
             owner_id,
@@ -508,7 +499,7 @@ async def process_link(message: Message, state: FSMContext, bot: Bot) -> None:
         f"Готово: <b>{title}</b>\n\n"
         f"Сколько {cur} получает исполнитель за одно действие?\n"
         f"{KIND_PRICE_HINT.get(kind, 'например 1 000')}\n\n"
-        f"Минимум: {KIND_MIN_PRICE.get(kind, 100)} {cur}. "
+        f"Минимум: {T.fmt(KIND_MIN_PRICE[kind])} {cur}. "
         f"Комиссия платформы: {int(CONFIG.platform_fee_percent)}%",
     )
 
@@ -523,7 +514,7 @@ async def process_price(message: Message, state: FSMContext) -> None:
     data = await state.get_data()
     min_price = KIND_MIN_PRICE.get(data.get("kind", ""), 100)
     if price < min_price:
-        await message.answer(f"Минимум {min_price} {BRAND.currency} за действие.")
+        await message.answer(f"Минимум {T.fmt(min_price)} {BRAND.currency} за действие.")
         return
     await state.update_data(price=price)
     await state.set_state(AdState.waiting_qty)
@@ -547,7 +538,11 @@ async def process_qty(message: Message, state: FSMContext) -> None:
     user = await DB.get_user(message.from_user.id)
     balance = int(user["balance"]) if user else 0
 
-    if not wallet.can_afford(message.from_user.id, balance, total):
+    task_id = await DB.create_funded_task(
+        message.from_user.id, data["kind"], data["title"], data["link"], data.get("chat_id"),
+        price, qty, total, unlimited=wallet.unlimited(message.from_user.id),
+    )
+    if task_id is None:
         await message.answer(
             f"💳 Недостаточно средств.\n\n"
             f"Нужно: <b>{T.fmt(total)} {BRAND.currency}</b>\n"
@@ -557,16 +552,6 @@ async def process_qty(message: Message, state: FSMContext) -> None:
         await state.clear()
         return
 
-    await wallet.charge(message.from_user.id, total)
-    await DB.create_task(
-        owner_id=message.from_user.id,
-        kind=data["kind"],
-        title=data["title"],
-        link=data["link"],
-        chat_id=data.get("chat_id"),
-        price=price,
-        qty=qty,
-    )
     await state.clear()
     await message.answer(
         f"✅ Задание создано!\n\n"

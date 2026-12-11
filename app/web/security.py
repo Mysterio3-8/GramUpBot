@@ -155,12 +155,13 @@ async def guard_middleware(request: web.Request, handler):
         response = await handler(request)
     except web.HTTPException as exc:
         response = exc
-    return _secure_headers(response)
+    return _secure_headers(response, telegram_webapp=(path == "/verify" and request.method == "GET"))
 
 
-def _secure_headers(response: web.StreamResponse) -> web.StreamResponse:
+def _secure_headers(response: web.StreamResponse, *, telegram_webapp: bool = False) -> web.StreamResponse:
+    telegram_script = " https://telegram.org/js/telegram-web-app.js" if telegram_webapp else ""
     response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+        f"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'{telegram_script}; "
         "img-src 'self' data:; connect-src 'self'; form-action 'self'; "
         "base-uri 'none'; frame-ancestors 'none'"
     )
