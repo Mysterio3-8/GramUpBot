@@ -22,6 +22,7 @@ from ..keyboards import (
 )
 from .. import texts as T
 from ..services import tasks as task_service
+from ..services import subscription_retention
 
 router = Router()
 
@@ -132,16 +133,19 @@ async def cb_check(call: CallbackQuery, bot: Bot) -> None:
         if not ok:
             await call.answer(T.TASK_NOT_YET, show_alert=True)
             return
-        if not await DB.add_submission(task_id, call.from_user.id, price, "pending"):
-            await call.answer(T.TASK_ALREADY, show_alert=True)
+        award = await subscription_retention.award_subscription(task_id, call.from_user.id, int(task["chat_id"]))
+        if award.status == "blocked":
+            await call.answer("Задания этого канала или группы временно недоступны.", show_alert=True)
             return
-        if await DB.confirm_submission(task_id, call.from_user.id) is None:
-            await call.answer(T.TASK_ALREADY, show_alert=True)
+        if award.status != "awarded":
+            await call.answer(T.TASK_ALREADY if award.status == "duplicate" else "Задание уже недоступно", show_alert=True)
             return
-        await task_service.pay_reward(call.from_user.id, price, "subscribe", bot)
         await call.answer(
-            f"✅ Награда +{T.fmt(price)} {BRAND.currency}", show_alert=True
+            f"✅ +{T.fmt(award.amount)} {BRAND.currency}. "
+            f"Не отписывайтесь {max(CONFIG.subscribe_hold_days, 1)} дн., иначе награда отменится.",
+            show_alert=True,
         )
+        await subscription_retention.maybe_send_levelup(bot, call.from_user.id, award)
         await _refresh(call, kind, page)
         return
 

@@ -48,7 +48,7 @@ async def cmd_broadcast(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id):
         return
     await state.set_state(AdminState.broadcast)
-    await message.answer("Пришлите текст рассылки. /cancel — отмена")
+    await message.answer("Пришлите текст рассылки.")
 
 
 @router.message(AdminState.broadcast)

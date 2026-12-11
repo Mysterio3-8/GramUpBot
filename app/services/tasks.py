@@ -37,6 +37,8 @@ async def is_subscribed(bot: Bot, chat_id: int, user_id: int) -> bool | None:
     except TelegramBadRequest as exc:
         log.warning("get_chat_member failed for %s: %s", chat_id, exc)
         return None
+    if member.status == "restricted":
+        return bool(member.is_member)
     return member.status in MEMBER_STATUSES
 
 
