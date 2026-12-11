@@ -222,7 +222,6 @@ async def cb_addchannel(call: CallbackQuery, state: FSMContext, bot: Bot) -> Non
     await state.update_data(fs_chat=chat_id)
     await call.message.answer(
         "Пришлите @username канала, группы или бота, на который нужно проверить подписку.\n\n"
-        "/cancel — отменить"
     )
     await call.answer()
 
@@ -418,7 +417,7 @@ async def _check_user(bot: Bot, user_id: int, chat_id: int) -> bool:
             status = await is_subscribed(bot, chat.id, user_id)
         except Exception:  # noqa: BLE001
             continue
-        if not status:
+        if status is False:
             return False
     return True
 
@@ -444,14 +443,23 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot) -> None:
 # ---------- удаление сообщений неподписавшихся ----------
 
 _warned: dict[tuple[int, int], float] = {}
+_pending_removals: set[asyncio.Task] = set()
+WARNING_TTL = 15
+WARNING_COOLDOWN = 300
 
 
-async def _delete_later(message: Message, delay: int = 15) -> None:
+async def _delete_later(message: Message, delay: int = WARNING_TTL) -> None:
     await asyncio.sleep(delay)
     try:
         await message.delete()
     except Exception:  # noqa: BLE001
         pass
+
+
+def _schedule_warning_removal(message: Message) -> None:
+    task = asyncio.create_task(_delete_later(message))
+    _pending_removals.add(task)
+    task.add_done_callback(_pending_removals.discard)
 
 
 @router.message(F.chat.type.in_(GROUP_TYPES))
@@ -473,13 +481,16 @@ async def enforce_subscription(message: Message, bot: Bot) -> None:
         return
     key = (message.chat.id, message.from_user.id)
     now = time.monotonic()
-    if now - _warned.get(key, 0) < 300:
+    for old_key, sent_at in tuple(_warned.items()):
+        if now - sent_at >= WARNING_COOLDOWN:
+            del _warned[old_key]
+    if key in _warned:
         return
     _warned[key] = now
     try:
         warning = await message.answer(
             "❌ Чтобы писать в чате, подпишитесь на каналы из проверки подписки.",
         )
-        asyncio.create_task(_delete_later(warning))
+        _schedule_warning_removal(warning)
     except Exception:  # noqa: BLE001
         pass

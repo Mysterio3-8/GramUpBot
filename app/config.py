@@ -53,6 +53,7 @@ class Brand:
         "BRAND_PRIVACY_LINK",
         "https://telegra.ph/Politika-konfidencialnosti-PR-TRON-12-10",
     )
+    vk_link: str = os.getenv("BRAND_VK_LINK", "")
     manager: str = os.getenv("BRAND_MANAGER", "@PRTronHelpBot")
     color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
 
@@ -63,6 +64,10 @@ class Config:
     username: str = os.getenv("BOT_USERNAME", "PRTronBot")
     help_token: str = os.getenv("HELP_BOT_TOKEN", "")
     help_username: str = os.getenv("HELP_BOT_USERNAME", "PRTronHelpBot")
+    verify_webapp_url: str = os.getenv(
+        "VERIFY_WEBAPP_URL",
+        (os.getenv("WEB_PUBLIC_URL") or "https://admin-prtron.94.228.169.126.nip.io").rstrip("/") + "/verify",
+    )
     admin_ids: tuple[int, ...] = field(default_factory=lambda: _ids(os.getenv("ADMIN_IDS", "")))
     db_path: Path = DATA_DIR / "app.db"
     brand: Brand = field(default_factory=Brand)
@@ -73,6 +78,7 @@ class Config:
     min_topup_stars: int = int(os.getenv("MIN_TOPUP_STARS", "50"))
     subscribe_hold_days: int = int(os.getenv("SUBSCRIBE_HOLD_DAYS", "7"))
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))
+    referral_bonus: int = int(os.getenv("REFERRAL_BONUS", "5000"))
     referral_topup_percent: float = float(os.getenv("REFERRAL_TOPUP_PERCENT", "10"))
     referral_task_percent: float = float(os.getenv("REFERRAL_TASK_PERCENT", "3"))
     task_page_size: int = 10

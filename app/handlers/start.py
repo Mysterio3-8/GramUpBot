@@ -29,20 +29,24 @@ log = logging.getLogger(__name__)
 
 
 async def send_welcome(message: Message) -> None:
-    text = T.WELCOME.format(name=message.from_user.first_name or "друг", brand=BRAND.name, tagline=BRAND.tagline, cur=BRAND.currency)
+    text = T.WELCOME.format(
+        name=html.escape(message.from_user.first_name or "друг"),
+        brand=html.escape(BRAND.name),
+        cur=html.escape(BRAND.currency),
+    )
     video = ASSETS_DIR / "brand" / "welcome.mp4"
     gif = ASSETS_DIR / "brand" / "welcome.gif"
+    keyboard = main_menu()
     try:
         if video.exists():
-            await message.answer_animation(FSInputFile(video), caption=text)
-        elif gif.exists():
-            await message.answer_animation(FSInputFile(gif), caption=text)
-        else:
-            await message.answer(text)
-    except Exception:  # noqa: BLE001 - ассет может быть битым/отсутствовать
+            await message.answer_animation(FSInputFile(video), caption=text, reply_markup=keyboard)
+            return
+        if gif.exists():
+            await message.answer_animation(FSInputFile(gif), caption=text, reply_markup=keyboard)
+            return
+    except Exception:  # noqa: BLE001 - text fallback if the asset cannot be delivered
         log.exception("welcome asset failed")
-        await message.answer(text)
-    await message.answer(T.MAIN_MENU_HINT, reply_markup=main_menu())
+    await message.answer(text, reply_markup=keyboard)
 
 
 @router.message(CommandStart(), F.chat.type == "private")

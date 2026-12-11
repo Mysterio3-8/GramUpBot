@@ -1,4 +1,4 @@
-"""Слой данных: SQLite через aiosqlite.
+﻿"""Слой данных: SQLite через aiosqlite.
 
 Схема повторяет предметную область PR TRON:
 пользователи, задания, выполнения, чеки, пополнения, обязательные подписки.
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
     username    TEXT,
     first_name  TEXT,
     balance     INTEGER NOT NULL DEFAULT 0,
+    bonus_balance INTEGER NOT NULL DEFAULT 0,
     xp          INTEGER NOT NULL DEFAULT 0,
     ref_id      INTEGER,
     lang        TEXT NOT NULL DEFAULT 'ru',
@@ -108,6 +109,27 @@ CREATE TABLE IF NOT EXISTS hidden_tasks (
     PRIMARY KEY (task_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS subscription_retention (
+    submission_id INTEGER PRIMARY KEY,
+    task_id       INTEGER NOT NULL,
+    user_id       INTEGER NOT NULL,
+    chat_id       INTEGER NOT NULL,
+    starts_at     INTEGER NOT NULL,
+    expires_at    INTEGER NOT NULL,
+    next_check_at INTEGER NOT NULL,
+    state         TEXT NOT NULL DEFAULT 'held',
+    reward        INTEGER NOT NULL,
+    xp            INTEGER NOT NULL,
+    ref_id        INTEGER,
+    ref_reward    INTEGER NOT NULL DEFAULT 0,
+    revoked_at    INTEGER,
+    block_until   INTEGER,
+    recovered     INTEGER NOT NULL DEFAULT 0,
+    ref_recovered INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_due ON subscription_retention(state, next_check_at);
+CREATE INDEX IF NOT EXISTS idx_subscription_user_chat ON subscription_retention(user_id, chat_id, state);
+
 CREATE TABLE IF NOT EXISTS chat_langs (
     chat_id    INTEGER PRIMARY KEY,
     lang       TEXT NOT NULL,
@@ -194,6 +216,12 @@ class Database:
     async def init(self) -> None:
         async with aiosqlite.connect(self._path) as db:
             await db.executescript(SCHEMA)
+            await db.execute("PRAGMA busy_timeout=5000")
+            await db.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in await (await db.execute("PRAGMA table_info(users)")).fetchall()}
+            if "bonus_balance" not in columns:
+                # The historical total lacks spend provenance. Do not relabel old money.
+                await db.execute("ALTER TABLE users ADD COLUMN bonus_balance INTEGER NOT NULL DEFAULT 0")
             await db.commit()
 
     async def _connect(self) -> aiosqlite.Connection:
@@ -217,6 +245,7 @@ class Database:
     ) -> aiosqlite.Row:
         db = await self._connect()
         try:
+            await db.execute("BEGIN IMMEDIATE")
             cur = await db.execute("SELECT * FROM users WHERE id=?", (user_id,))
             row = await cur.fetchone()
             if row:
@@ -233,9 +262,9 @@ class Database:
                 if not await cur.fetchone():
                     ref_id = None
             await db.execute(
-                "INSERT INTO users(id, username, first_name, ref_id, balance, created_at)"
-                " VALUES(?,?,?,?,?,?)",
-                (user_id, username, first_name, ref_id, CONFIG.start_bonus, now()),
+                "INSERT INTO users(id, username, first_name, ref_id, balance, bonus_balance, created_at)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (user_id, username, first_name, ref_id, CONFIG.start_bonus, CONFIG.start_bonus, now()),
             )
             await db.execute(
                 "INSERT OR IGNORE INTO grants(user_id, kind, amount, created_at) VALUES(?,?,?,?)",
@@ -250,7 +279,10 @@ class Database:
     async def add_balance(self, user_id: int, amount: int) -> None:
         db = await self._connect()
         try:
-            await db.execute("UPDATE users SET balance = balance + ? WHERE id=?", (amount, user_id))
+            await db.execute(
+                "UPDATE users SET balance=balance+?, bonus_balance=MIN(bonus_balance, MAX(balance+?,0)) WHERE id=?",
+                (amount, amount, user_id),
+            )
             await db.commit()
         finally:
             await db.close()
@@ -278,7 +310,8 @@ class Database:
                 )
                 if cur.rowcount > 0:
                     await db.execute(
-                        "UPDATE users SET balance = balance + ? WHERE id=?", (amount, uid)
+                        "UPDATE users SET balance=balance+?, bonus_balance=bonus_balance+? WHERE id=?",
+                        (amount, amount if kind == "start" else 0, uid),
                     )
                     granted += 1
             await db.commit()
@@ -341,6 +374,42 @@ class Database:
         finally:
             await db.close()
 
+    async def create_funded_task(
+        self, owner_id: int, kind: str, title: str, link: str, chat_id: int | None,
+        price: int, qty: int, amount: int, *, auto: int = 0, unlimited: bool = False,
+    ) -> int | None:
+        """Reserve the campaign total and create the task in the same transaction."""
+        if min(price, qty, amount) <= 0 or amount > 2**63 - 1:
+            return None
+        db = await self._connect()
+        try:
+            await db.execute("BEGIN IMMEDIATE")
+            if auto:
+                existing = await (await db.execute(
+                    "SELECT id FROM tasks WHERE auto=1 AND kind=? AND chat_id=? AND link=?",
+                    (kind, chat_id, link),
+                )).fetchone()
+                if existing:
+                    return int(existing["id"])
+            cur = await db.execute("SELECT balance, banned FROM users WHERE id=?", (owner_id,))
+            owner = await cur.fetchone()
+            if not owner or owner["banned"] or (not unlimited and owner["balance"] < amount):
+                return None
+            if not unlimited:
+                await db.execute(
+                    "UPDATE users SET balance=balance-?, bonus_balance=MAX(bonus_balance-?,0) WHERE id=?",
+                    (amount, amount, owner_id),
+                )
+            cur = await db.execute(
+                "INSERT INTO tasks(owner_id,kind,title,link,chat_id,price,qty,auto,created_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (owner_id, kind, title, link, chat_id, price, qty, auto, now()),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+        finally:
+            await db.close()
+
     async def get_task(self, task_id: int) -> aiosqlite.Row | None:
         db = await self._connect()
         try:
@@ -360,8 +429,13 @@ class Database:
                   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.task_id=t.id AND s.user_id=?)
                   AND NOT EXISTS (SELECT 1 FROM hidden_tasks h WHERE h.task_id=t.id AND h.user_id=?)
                   AND t.owner_id != ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM subscription_retention h
+                      WHERE h.user_id=? AND h.chat_id=t.chat_id
+                        AND t.kind IN ('channel','group') AND h.state='revoked' AND h.block_until>?
+                  )
                 """,
-                (kind, user_id, user_id, user_id),
+                (kind, user_id, user_id, user_id, user_id, now()),
             )
             return int((await cur.fetchone())["c"])
         finally:
@@ -379,10 +453,15 @@ class Database:
                   AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.task_id=t.id AND s.user_id=?)
                   AND NOT EXISTS (SELECT 1 FROM hidden_tasks h WHERE h.task_id=t.id AND h.user_id=?)
                   AND t.owner_id != ?
+                  AND NOT EXISTS (
+                      SELECT 1 FROM subscription_retention h
+                      WHERE h.user_id=? AND h.chat_id=t.chat_id
+                        AND t.kind IN ('channel','group') AND h.state='revoked' AND h.block_until>?
+                  )
                 ORDER BY t.price DESC, t.id DESC
                 LIMIT ? OFFSET ?
                 """,
-                (kind, user_id, user_id, user_id, limit, offset),
+                (kind, user_id, user_id, user_id, user_id, now(), limit, offset),
             )
             return list(await cur.fetchall())
         finally:
@@ -486,21 +565,40 @@ class Database:
         finally:
             await db.close()
 
-    async def complete_topup(self, payload: str) -> aiosqlite.Row | None:
+    async def complete_topup(self, payload: str, *, user_id: int, stars: int) -> dict | None:
         db = await self._connect()
         try:
+            await db.execute("BEGIN IMMEDIATE")
             cur = await db.execute(
-                "SELECT * FROM topups WHERE payload=? AND status='pending'", (payload,)
+                "SELECT * FROM topups WHERE payload=? AND user_id=? AND stars=? AND status='pending'",
+                (payload, user_id, stars),
             )
             row = await cur.fetchone()
             if not row:
                 return None
             await db.execute("UPDATE topups SET status='paid' WHERE id=?", (row["id"],))
             await db.execute(
-                "UPDATE users SET balance = balance + ? WHERE id=?", (row["amount"], row["user_id"])
+                "UPDATE users SET balance=balance+? WHERE id=?", (row["amount"], user_id)
             )
+            cur = await db.execute("SELECT ref_id FROM users WHERE id=?", (user_id,))
+            user = await cur.fetchone()
+            ref_id = int(user["ref_id"] or 0) if user else 0
+            credited_ref = None
+            if ref_id and ref_id != user_id:
+                cur = await db.execute(
+                    "INSERT OR IGNORE INTO settings(key,value) VALUES(?, '1')",
+                    (f"ref_first_topup:{user_id}",),
+                )
+                if cur.rowcount and CONFIG.referral_bonus > 0:
+                    await db.execute("UPDATE users SET balance=balance+? WHERE id=?", (CONFIG.referral_bonus, ref_id))
+                    await db.execute(
+                        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE"
+                        " SET value=CAST(settings.value AS INTEGER)+CAST(excluded.value AS INTEGER)",
+                        (f"ref_total:{ref_id}:first_topup", str(CONFIG.referral_bonus)),
+                    )
+                    credited_ref = ref_id
             await db.commit()
-            return row
+            return {**dict(row), "credited_ref": credited_ref}
         finally:
             await db.close()
 
@@ -514,6 +612,40 @@ class Database:
             cur = await db.execute(
                 "INSERT INTO checks(owner_id, amount, qty, per_user, code, created_at)"
                 " VALUES(?,?,?,?,?,?)",
+                (owner_id, amount, qty, per_user, code, now()),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+        finally:
+            await db.close()
+
+    async def create_funded_check(
+        self, owner_id: int, amount: int, qty: int, per_user: int, code: str, *,
+        limit: int | None = None, unlimited: bool = False,
+    ) -> int | None:
+        """Check verification, quota and unrestricted balance at the write boundary."""
+        if not (1_000 <= amount <= 2**63 - 1 and 1 <= qty <= 1000 and 1 <= per_user == amount // qty):
+            return None
+        db = await self._connect()
+        try:
+            await db.execute("BEGIN IMMEDIATE")
+            cur = await db.execute("SELECT balance, bonus_balance, verified, banned FROM users WHERE id=?", (owner_id,))
+            owner = await cur.fetchone()
+            if not owner or not owner["verified"] or owner["banned"]:
+                return None
+            if not unlimited:
+                if owner["balance"] - owner["bonus_balance"] < amount:
+                    return None
+                if limit is not None:
+                    cur = await db.execute(
+                        "SELECT COALESCE(SUM(amount),0) FROM checks WHERE owner_id=? AND created_at>=?",
+                        (owner_id, now() - 86_400),
+                    )
+                    if int((await cur.fetchone())[0]) + amount > limit:
+                        return None
+                await db.execute("UPDATE users SET balance=balance-? WHERE id=?", (amount, owner_id))
+            cur = await db.execute(
+                "INSERT INTO checks(owner_id,amount,qty,per_user,code,created_at) VALUES(?,?,?,?,?,?)",
                 (owner_id, amount, qty, per_user, code, now()),
             )
             await db.commit()
@@ -546,7 +678,7 @@ class Database:
         """Возвращает (статус, сумма). status: ok|empty|already|missing"""
         db = await self._connect()
         try:
-            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
             cur = await db.execute("SELECT * FROM checks WHERE code=?", (code,))
             check = await cur.fetchone()
             if not check:

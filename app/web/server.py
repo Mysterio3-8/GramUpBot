@@ -22,6 +22,7 @@ from ..db import DB
 from ..services import tasks as task_service
 from . import security as S
 from . import views as V
+from .verify import verify_page, verify_script, verify_submit
 
 log = logging.getLogger("prtron.web")
 
@@ -495,6 +496,9 @@ def create_app() -> web.Application:
     app = web.Application(middlewares=[S.guard_middleware], client_max_size=64 * 1024)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/static/login.js", static_login_js)
+    app.router.add_get("/verify", verify_page)
+    app.router.add_post("/verify", verify_submit)
+    app.router.add_get("/static/verify.js", verify_script)
     app.router.add_get("/login", login_page)
     app.router.add_post("/login/start", login_start)
     app.router.add_get("/login/poll", login_poll)
