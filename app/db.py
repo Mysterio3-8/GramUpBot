@@ -400,6 +400,26 @@ class Database:
         finally:
             await db.close()
 
+    async def refs_earned_by_type(self, user_id: int) -> tuple[int, int]:
+        """(заработано с пополнений, заработано с заданий)."""
+        db = await self._connect()
+        try:
+            cur = await db.execute(
+                "SELECT key, value FROM settings WHERE key LIKE ?",
+                (f"ref_total:{user_id}:%",),
+            )
+            topup = 0
+            task = 0
+            for row in await cur.fetchall():
+                suffix = str(row["key"]).rsplit(":", 1)[-1]
+                if suffix == "topup":
+                    topup += int(row["value"] or 0)
+                elif suffix == "task":
+                    task += int(row["value"] or 0)
+            return topup, task
+        finally:
+            await db.close()
+
     # ---------- tasks ----------
 
     async def create_task(

@@ -55,7 +55,7 @@ def test_verify_page_confirms_existing_account_then_enables_check_form(tmp_path,
             await db.set_field(102, "banned", 1)
             message = SimpleNamespace(chat=SimpleNamespace(type="private"), answer=AsyncMock())
             callback = SimpleNamespace(from_user=SimpleNamespace(id=101), message=message, answer=AsyncMock())
-            state = SimpleNamespace(set_state=AsyncMock())
+            state = SimpleNamespace(set_state=AsyncMock(), update_data=AsyncMock())
             await checks.cb_verify(callback)
             await checks.cb_create(callback, state)
             assert not (await db.get_user(101))["verified"]
@@ -86,6 +86,7 @@ def test_verify_page_confirms_existing_account_then_enables_check_form(tmp_path,
             assert server.S.SESSION_COOKIE not in confirmed.cookies
             assert (await db.get_user(101))["verified"] == 1
             assert not (await db.get_user(102))["verified"]
+            await db.add_balance(101, 1000)
             await checks.cb_create(callback, state)
             state.set_state.assert_awaited_once_with(checks.CheckState.amount)
 

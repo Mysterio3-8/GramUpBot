@@ -230,7 +230,7 @@ def report_done(kind: str) -> InlineKeyboardMarkup:
     )
 
 
-def cabinet_menu() -> InlineKeyboardMarkup:
+def cabinet_menu(notify: bool = True) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="💳 Пополнить баланс", callback_data="cab:topup")],
@@ -238,17 +238,22 @@ def cabinet_menu() -> InlineKeyboardMarkup:
              InlineKeyboardButton(text="📊 Уровневая система", callback_data="cab:levels")],
             [InlineKeyboardButton(text="🗂 Мои задания", callback_data="ad:tasks:active")],
             [InlineKeyboardButton(text="🌐 Изменить язык", callback_data="cab:lang"),
-             InlineKeyboardButton(text="🔔 Уведомления", callback_data="cab:notify")],
+             InlineKeyboardButton(
+                 text="🔔 Отключить уведомления" if notify else "🔕 Включить уведомления",
+                 callback_data="cab:notify",
+             )],
             [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
         ]
     )
 
 
 def topup_menu(tron_per_star: int) -> InlineKeyboardMarkup:
+    from .config import CONFIG
+
     packs = (50, 100, 250, 750, 1499, 2499)
     rows = [
         [InlineKeyboardButton(
-            text=f"{fmt(stars * tron_per_star)} {BRAND.currency} = {stars}⭐️",
+            text=f"{fmt(CONFIG.pack_amount(stars))} {BRAND.currency} = {stars}⭐️",
             callback_data=f"topup:pack:{stars}",
         )]
         for stars in packs
@@ -311,8 +316,36 @@ def task_manage(task_id: int, status: str) -> InlineKeyboardMarkup:
 def check_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="🎟 Создать чек", callback_data="check:create")],
+            [InlineKeyboardButton(text="Персональный", callback_data="check:type:personal"),
+             InlineKeyboardButton(text="Мульти-чек", callback_data="check:type:multi")],
             [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
+        ]
+    )
+
+
+def check_type_menu(kind: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🎟 Создать чек", callback_data=f"check:create:{kind}")],
+            [InlineKeyboardButton(text="🔙 Назад", callback_data="check:menu")],
+        ]
+    )
+
+
+def stats_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="PR TRON | BOT", url=f"https://t.me/{CONFIG.username}")],
+        ]
+    )
+
+
+def instruction_menu() -> InlineKeyboardMarkup:
+    from .config import BRAND
+
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="Инструкция", url=BRAND.instruction_link)],
         ]
     )
 
@@ -376,14 +409,11 @@ def links_menu() -> InlineKeyboardMarkup:
     from .config import BRAND, CONFIG
 
     rows = [
-        [InlineKeyboardButton(text="💬 Поддержка", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
-        [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
-        [InlineKeyboardButton(text="📘 Инструкция", callback_data="info:help")],
-        [InlineKeyboardButton(text="📋 Правила", callback_data="info:rules")],
-        [InlineKeyboardButton(text="🔐 Политика конфиденциальности", url=BRAND.privacy_link)],
-        [InlineKeyboardButton(text="🤖 Наш бот", url=f"https://t.me/{CONFIG.username}")],
-        [InlineKeyboardButton(text="🔙 Назад", callback_data="menu:main")],
+        [InlineKeyboardButton(text="Инструкции по использованию PR TRON", url=BRAND.instruction_link)],
+        [InlineKeyboardButton(text="Политика конфиденциальности", url=BRAND.privacy_link)],
+        [InlineKeyboardButton(text="Чат поддержки", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
+        [InlineKeyboardButton(text="PR TRON | NEWS", url=BRAND.news_link)],
     ]
     if BRAND.vk_link:
-        rows.insert(2, [InlineKeyboardButton(text="🔗 PR TRON во ВКонтакте", url=BRAND.vk_link)])
+        rows.append([InlineKeyboardButton(text="PR TRON во ВКонтакте", url=BRAND.vk_link)])
     return InlineKeyboardMarkup(inline_keyboard=rows)

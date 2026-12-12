@@ -19,7 +19,7 @@ from aiogram.types import (
 
 from ..config import ASSETS_DIR, BRAND, CONFIG
 from ..db import DB
-from ..keyboards import earn_menu, links_menu, main_menu
+from ..keyboards import earn_menu, instruction_menu, links_menu, main_menu, stats_menu
 from .. import texts as T
 from ..services import levels
 from ..services.media import answer_card
@@ -57,6 +57,8 @@ async def cmd_start(message: Message, command: CommandObject) -> None:
         payload = payload[4:]
         if payload.isdigit():
             ref_id = int(payload)
+    elif payload.isdigit():
+        ref_id = int(payload)
     elif payload.startswith("check_"):
         await _claim_check_flow(message, payload[6:])
         return
@@ -198,7 +200,7 @@ async def txt_links(message: Message) -> None:
     await answer_card(
         message,
         "11_support",
-        "🔗 <b>Полезные ссылки</b>\n\nВсё важное — в одном месте.",
+        T.LINKS_TEXT.format(brand=BRAND.name),
         reply_markup=links_menu(),
     )
 
@@ -209,32 +211,35 @@ async def txt_stats(message: Message) -> None:
     await answer_card(
         message,
         "10_statistics",
-        f"📊 <b>Статистика {BRAND.name}</b>\n\n"
-        f"👥 Пользователей: <b>{T.fmt(stats['users'])}</b>\n"
-        f"сегодня: <b>+{T.fmt(stats['users_today'])}</b>\n\n"
-        "<b>Выполнено за всё время:</b>\n"
-        f"📢 Подписок на каналы: {T.fmt(stats['channel_done'])}\n"
-        f"👥 Вступлений в группы: {T.fmt(stats['group_done'])}\n"
-        f"👁 Просмотров: {T.fmt(stats['post_done'])}\n"
-        f"❤️ Реакций: {T.fmt(stats['reaction_done'])}\n"
-        f"🤖 Переходов в боты: {T.fmt(stats['bot_done'])}\n"
-        f"⚡ Premium Boost: {T.fmt(stats['boost_done'])}\n\n"
-        "<b>Наши боты</b>\n"
-        f"@PRTronBot — основной бот.\n"
-        f"{BRAND.support} — поддержка и ответы на обращения.\n\n"
-        f"<i>{BRAND.name} — платформа взаимного продвижения.</i>",
-        reply_markup=main_menu(),
+        T.STATS_TEXT.format(
+            brand=BRAND.name,
+            users=T.fmt(stats["users"]),
+            users_today=T.fmt(stats["users_today"]),
+            channel_done=T.fmt(stats["channel_done"]),
+            group_done=T.fmt(stats["group_done"]),
+            post_done=T.fmt(stats["post_done"]),
+            reaction_done=T.fmt(stats["reaction_done"]),
+            bot_done=T.fmt(stats["bot_done"]),
+            boost_done=T.fmt(stats["boost_done"]),
+        ),
+        reply_markup=stats_menu(),
     )
 
 
 @router.message(F.text == "📘 Инструкция")
 async def txt_help(message: Message) -> None:
-    await message.answer(T.HELP_TEXT.format(support=BRAND.support), reply_markup=main_menu())
+    await message.answer(
+        T.HELP_TEXT.format(brand=BRAND.name),
+        reply_markup=instruction_menu(),
+    )
 
 
 @router.callback_query(F.data == "info:help")
 async def cb_help(call: CallbackQuery) -> None:
-    await call.message.answer(T.HELP_TEXT.format(support=BRAND.support), reply_markup=main_menu())
+    await call.message.answer(
+        T.HELP_TEXT.format(brand=BRAND.name),
+        reply_markup=instruction_menu(),
+    )
     await call.answer()
 
 
@@ -243,7 +248,7 @@ async def cb_rules(call: CallbackQuery) -> None:
     await answer_card(
         call.message,
         "08_rules",
-        T.RULES_TEXT.format(days=CONFIG.subscribe_hold_days, support=BRAND.support),
+        T.RULES_TEXT.format(days=CONFIG.subscribe_hold_days),
     )
     await call.answer()
 

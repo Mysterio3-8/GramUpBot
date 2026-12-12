@@ -53,6 +53,10 @@ class Brand:
         "BRAND_PRIVACY_LINK",
         "https://telegra.ph/Politika-konfidencialnosti-PR-TRON-12-10",
     )
+    instruction_link: str = os.getenv(
+        "BRAND_INSTRUCTION_LINK",
+        "https://telegra.ph/Instrukciya-po-ispolzovaniyu-PR-TRON-12-12",
+    )
     vk_link: str = os.getenv("BRAND_VK_LINK", "")
     manager: str = os.getenv("BRAND_MANAGER", "@PRTronHelpBot")
     color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
@@ -80,9 +84,9 @@ class Config:
     platform_fee_percent: float = float(os.getenv("PLATFORM_FEE_PERCENT", "20"))
     referral_topup_percent: float = float(os.getenv("REFERRAL_TOPUP_PERCENT", "10"))
     referral_task_percent: float = float(os.getenv("REFERRAL_TASK_PERCENT", "3"))
-    # Бонус за первое пополнение друга. Держим его размером со стартовый бонус:
-    # 5 000 + 10% с пополнения = ~15% от 90 000 TRON при комиссии платформы 20%.
-    referral_bonus: int = int(os.getenv("REFERRAL_BONUS", "5000"))
+    # Бонус за друга. Как в оригинале — 35 000. Начисляется после первого
+    # пополнения приглашённого, поэтому ферма на стартовых аккаунтах не работает.
+    referral_bonus: int = int(os.getenv("REFERRAL_BONUS", "35000"))
     task_page_size: int = 10
 
     @property
@@ -97,6 +101,11 @@ class Config:
         """Сколько Stars нужно за N TRON (округление вверх, не ниже минимума)."""
         stars = -(-int(amount) // max(self.tron_per_star, 1))
         return max(self.min_topup_stars, stars)
+
+    def pack_amount(self, stars: int) -> int:
+        """Сумма пакета: как в оригинале, с округлением вверх до 10 000."""
+        amount = self.to_rate(stars)
+        return -(-amount // 10_000) * 10_000
 
 
 CONFIG = Config()

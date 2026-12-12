@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, Message
 
 from ..config import BRAND, CONFIG
 from ..db import DB
-from ..keyboards import check_menu, verify_menu
+from ..keyboards import check_menu, check_type_menu, verify_menu
 from .. import texts as T
 from ..services import levels
 from ..services import wallet
@@ -67,12 +67,7 @@ async def _show_menu(target: Message, user_id: int) -> None:
     await answer_card(
         target,
         "05_checks",
-        T.CHECK_MENU.format(
-            brand=BRAND.name,
-            cur=BRAND.currency,
-            limit=await _limit_label(user_id),
-            available=wallet.fmt_balance(user_id, wallet.real_balance(user)),
-        ),
+        T.CHECK_MENU,
         reply_markup=check_menu(),
     )
 
@@ -95,11 +90,33 @@ async def cb_verify(call: CallbackQuery) -> None:
     await call.answer()
 
 
-@router.callback_query(F.data == "check:create")
+@router.callback_query(F.data.startswith("check:type:"))
+async def cb_type(call: CallbackQuery) -> None:
+    kind = call.data.rsplit(":", 1)[-1]
+    if kind not in {"personal", "multi"}:
+        await call.answer()
+        return
+    text = T.CHECK_PERSONAL if kind == "personal" else T.CHECK_MULTI
+    await call.message.answer(text, reply_markup=check_type_menu(kind))
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("check:create"))
 async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
+    raw = getattr(call, "data", "")
+    parts = raw.split(":")
+    kind = parts[2] if len(parts) > 2 else ("multi" if not raw else "")
+    if kind not in {"personal", "multi"}:
+        await _show_menu(call.message, call.from_user.id)
+        await call.answer()
+        return
     user = await DB.get_user(call.from_user.id)
     if not user or not user["verified"] or user["banned"]:
         await _show_menu(call.message, call.from_user.id)
+        await call.answer()
+        return
+    if not wallet.unlimited(call.from_user.id) and wallet.real_balance(user) < 1000:
+        await call.message.answer(T.CHECK_NO_MONEY.format(cur=BRAND.currency))
         await call.answer()
         return
     limit, spent = await _limit_state(call.from_user.id)
@@ -113,6 +130,7 @@ async def cb_create(call: CallbackQuery, state: FSMContext) -> None:
             show_alert=True,
         )
         return
+    await state.update_data(check_kind=kind)
     await state.set_state(CheckState.amount)
     await call.message.answer(
         f"Введите сумму чека в {BRAND.currency}.\n"
@@ -158,6 +176,10 @@ async def process_amount(message: Message, state: FSMContext) -> None:
                 f"Осталось: {T.fmt(left)} {BRAND.currency}."
             )
             return
+    data = await state.get_data()
+    if data.get("check_kind") == "personal":
+        await _create_check(message, state, amount, 1)
+        return
     await state.update_data(amount=amount)
     await state.set_state(CheckState.qty)
     await message.answer("На сколько человек разделить чек? Например: 10")
@@ -179,7 +201,11 @@ async def process_qty(message: Message, state: FSMContext) -> None:
     if per_user < 1:
         await message.answer("Слишком маленькая сумма на человека.")
         return
+    await _create_check(message, state, amount, qty)
 
+
+async def _create_check(message: Message, state: FSMContext, amount: int, qty: int) -> None:
+    per_user = amount // qty
     code = secrets.token_urlsafe(12)
     limit, _ = await _limit_state(message.from_user.id)
     check_id = await DB.create_funded_check(

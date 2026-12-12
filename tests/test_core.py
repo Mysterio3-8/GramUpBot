@@ -13,7 +13,7 @@ from app.services import levels, wallet  # noqa: E402
 
 
 def test_levels_progression():
-    assert levels.current_level(0).title == "Старт"
+    assert levels.current_level(0).title == "Новичок"
     assert levels.current_level(499).number == 1
     assert levels.current_level(500).number == 2
     assert levels.current_level(1500).number == 3

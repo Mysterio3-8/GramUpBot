@@ -46,7 +46,7 @@ def test_first_referral_bonus_and_topup_are_idempotent(tmp_path):
         assert (await db.complete_topup("second", user_id=2, stars=50))["credited_ref"] is None
         inviter, friend = await db.get_user(1), await db.get_user(2)
         assert inviter["balance"] == CONFIG.start_bonus + CONFIG.referral_bonus
-        assert await db.refs_total_earned(1) == CONFIG.referral_bonus == 5000
+        assert await db.refs_total_earned(1) == CONFIG.referral_bonus == 35000
         assert friend["balance"] == CONFIG.start_bonus + 180000
     asyncio.run(scenario())
 
