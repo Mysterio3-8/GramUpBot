@@ -122,7 +122,7 @@ REFERRAL = (
     "• Приглашено: {refs}\n"
     "• Заработано с пополнений: {earned_topup} {cur}\n"
     "• Заработано с заданий: {earned_task} {cur}\n\n"
-    "🔗 Ваша ссылка:\n<code>{link}</code>"
+    "🔗 Ваша ссылка\n<code>{link}</code>"
 )
 
 TOPUP_MENU = (

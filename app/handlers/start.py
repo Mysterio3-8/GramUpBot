@@ -19,7 +19,7 @@ from aiogram.types import (
 
 from ..config import ASSETS_DIR, BRAND, CONFIG
 from ..db import DB
-from ..keyboards import earn_menu, instruction_menu, links_menu, main_menu, stats_menu
+from ..keyboards import earn_back, earn_menu, instruction_menu, links_menu, main_menu, stats_menu
 from .. import texts as T
 from ..services import levels
 from ..services.media import answer_card
@@ -249,6 +249,7 @@ async def cb_rules(call: CallbackQuery) -> None:
         call.message,
         "08_rules",
         T.RULES_TEXT.format(days=CONFIG.subscribe_hold_days),
+        reply_markup=earn_back(),
     )
     await call.answer()
 

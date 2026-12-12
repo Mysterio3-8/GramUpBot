@@ -89,8 +89,8 @@ async def cb_ref(call: CallbackQuery) -> None:
             brand=BRAND.name,
             cur=BRAND.currency,
             bonus=T.fmt(CONFIG.referral_bonus),
-            topup=level.ref_topup_pct,
-            task=level.ref_task_pct,
+            topup=f"{level.ref_topup_pct:g}",
+            task=f"{level.ref_task_pct:g}",
             level=level.title,
             link=link,
             refs=refs,
@@ -125,11 +125,11 @@ async def cb_levels_info(call: CallbackQuery) -> None:
     parts = [T.LEVELS_TABLE_HEADER.format(days=CONFIG.subscribe_hold_days)]
     for lvl in levels.LEVELS:
         if lvl.xp_max is not None:
-            cond = f"{T.fmt(lvl.xp_min)}–{T.fmt(lvl.xp_max)} XP"
+            cond = f"{lvl.xp_min}–{lvl.xp_max} XP"
         elif lvl.refs_required:
             cond = f"{lvl.refs_required} рефералов"
         else:
-            cond = f"{T.fmt(lvl.xp_min)}+ XP"
+            cond = f"{lvl.xp_min}+ XP"
         if lvl.number <= 4:
             limit = levels.check_limit(lvl).replace(BRAND.currency, "монет")
             limit_line = f"🧾 Лимит на создание чеков: {limit}"
