@@ -230,18 +230,18 @@ class Database:
             await db.execute(
                 "ALTER TABLE users ADD COLUMN bonus_balance INTEGER NOT NULL DEFAULT 0"
             )
-        # Существующим пользователям помечаем стартовый бонус как бесплатный:
-        # его нельзя отправлять чеками, но можно тратить на рекламу.
-        cur = await db.execute(
-            "SELECT u.id, u.balance, g.amount FROM users u"
-            " JOIN grants g ON g.user_id=u.id AND g.kind='start'"
-            " WHERE u.bonus_balance=0"
-        )
-        for user_id, balance, amount in await cur.fetchall():
-            await db.execute(
-                "UPDATE users SET bonus_balance=? WHERE id=?",
-                (min(int(balance), int(amount)), int(user_id)),
+            # Бэкфилл нужен только один раз — в момент добавления колонки.
+            # Если запускать его при каждом старте, потраченный бонус (0) снова
+            # пометил бы заработанные TRON как бесплатные и заблокировал чеки.
+            cur = await db.execute(
+                "SELECT u.id, u.balance, g.amount FROM users u"
+                " JOIN grants g ON g.user_id=u.id AND g.kind='start'"
             )
+            for user_id, balance, amount in await cur.fetchall():
+                await db.execute(
+                    "UPDATE users SET bonus_balance=? WHERE id=?",
+                    (min(int(balance), int(amount)), int(user_id)),
+                )
         await db.commit()
 
     async def _connect(self) -> aiosqlite.Connection:

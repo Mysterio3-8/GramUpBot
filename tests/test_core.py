@@ -236,3 +236,27 @@ def test_bonus_migration_for_old_database():
         assert int(row["balance"]) - int(row["bonus_balance"]) == 2_000
 
     asyncio.run(scenario())
+
+
+def test_bonus_migration_does_not_relabel_earned_money_on_restart():
+    """Повторный init() не должен превращать заработанные TRON в стартовый бонус."""
+
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "restart.db"))
+        await db.init()
+        await db.ensure_user(22, "worker", "Worker")
+        # потратил весь стартовый бонус на рекламу
+        assert await db.spend(22, CONFIG.start_bonus) is True
+        # заработал 3 000 на заданиях
+        await db.add_balance(22, 3_000)
+
+        # рестарт процесса — миграция не должна трогать bonus_balance
+        await db.init()
+        row = await db.get_user(22)
+        assert int(row["bonus_balance"]) == 0
+        assert int(row["balance"]) == 3_000
+        # заработанное остаётся доступным для чеков
+        assert await db.spend(22, 3_000, real_only=True) is True
+
+    asyncio.run(scenario())
