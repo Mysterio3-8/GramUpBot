@@ -405,6 +405,60 @@ def group_panel_back() -> InlineKeyboardMarkup:
     )
 
 
+AUTODELETE_OPTIONS = (
+    (15, "15s"),
+    (30, "30s"),
+    (45, "45s"),
+    (60, "1m"),
+    (120, "2m"),
+    (180, "3m"),
+    (240, "4m"),
+    (300, "5m"),
+)
+
+
+def fs_settings_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🕒 Автоудаление сообщений", callback_data="fs:autodel")],
+            [InlineKeyboardButton(text="🔗 Скрыть ссылки", callback_data="fs:hidelinks")],
+            [InlineKeyboardButton(text="👁 Эфемерные сообщения", callback_data="fs:ephemeral")],
+            [InlineKeyboardButton(text="🧵 Управление ветками", callback_data="fs:topics")],
+            [InlineKeyboardButton(text="🔄 Обновить админа", callback_data="fs:refresh")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:panel")],
+        ]
+    )
+
+
+def fs_back_settings() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:settings")]]
+    )
+
+
+def fs_autodel_menu(current: int) -> InlineKeyboardMarkup:
+    buttons = [
+        InlineKeyboardButton(text=label, callback_data=f"fs:autodel:{sec}")
+        for sec, label in AUTODELETE_OPTIONS
+    ]
+    rows = [buttons[i : i + 4] for i in range(0, len(buttons), 4)]
+    if current:
+        rows.append([InlineKeyboardButton(text="🚫 Выключить", callback_data="fs:autodel:0")])
+    rows.append([InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:settings")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def fs_toggle_menu(section: str, enabled: bool) -> InlineKeyboardMarkup:
+    action = "off" if enabled else "on"
+    label = "🚫 Выключить" if enabled else "✅ Включить"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=label, callback_data=f"fs:{section}:{action}")],
+            [InlineKeyboardButton(text="⬅️ Назад", callback_data="fs:settings")],
+        ]
+    )
+
+
 def links_menu() -> InlineKeyboardMarkup:
     from .config import BRAND, CONFIG
 

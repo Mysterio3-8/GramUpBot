@@ -92,6 +92,32 @@ def test_warning_is_deleted_after_configured_default(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_force_sub_settings_default_off_and_persist(tmp_path):
+    async def scenario():
+        db = Database(str(tmp_path / "groups.db"))
+        await db.init()
+        await db.ensure_user(1, "owner", "Owner")
+        await db.upsert_force_sub(1, -100500, "Group")
+        row = await db.get_force_sub_by_chat(-100500)
+        assert row["autodelete_sec"] == 0
+        assert row["hide_links"] == 0
+        assert row["ephemeral"] == 0
+        await db.set_force_setting(-100500, "autodelete_sec", 45)
+        await db.set_force_setting(-100500, "hide_links", 1)
+        await db.set_force_setting(-100500, "ephemeral", 1)
+        row = await db.get_force_sub_by_chat(-100500)
+        assert row["autodelete_sec"] == 45
+        assert row["hide_links"] == 1
+        assert row["ephemeral"] == 1
+        try:
+            await db.set_force_setting(-100500, "channels", 1)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("unknown setting must be rejected")
+    asyncio.run(scenario())
+
+
 def test_main_and_help_link_visibility(monkeypatch):
     from dataclasses import replace
     from app import config, help_bot, keyboards

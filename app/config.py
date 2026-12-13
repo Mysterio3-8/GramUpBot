@@ -48,7 +48,7 @@ class Brand:
     tagline: str = os.getenv("BRAND_TAGLINE", "Продвижение в Telegram без бюджета")
     support: str = os.getenv("BRAND_SUPPORT", "@PRTronHelpBot")
     news: str = os.getenv("BRAND_NEWS", "@PRTronNews")
-    news_link: str = os.getenv("BRAND_NEWS_LINK", "https://t.me/+_NtsWwPHQaIzYzEy")
+    news_link: str = os.getenv("BRAND_NEWS_LINK", "https://t.me/PRTronNews")
     privacy_link: str = os.getenv(
         "BRAND_PRIVACY_LINK",
         "https://telegra.ph/Politika-konfidencialnosti-PR-TRON-12-10",

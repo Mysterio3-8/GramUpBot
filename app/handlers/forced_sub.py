@@ -23,6 +23,10 @@ from ..db import DB
 from ..keyboards import (
     LANG_NAMES,
     forced_sub_menu,
+    fs_autodel_menu,
+    fs_back_settings,
+    fs_settings_menu,
+    fs_toggle_menu,
     group_panel_back,
     group_panel_menu,
     language_menu,
@@ -161,19 +165,23 @@ async def cmd_reload(message: Message, bot: Bot) -> None:
         await message.answer("Команда доступна только администраторам группы.")
         return
     await _ensure_group(message)
-    for key in [k for k in _admin_cache if k[0] == message.chat.id]:
+    count = await _refresh_admins(bot, message.chat.id)
+    await message.answer(f"✅ Кэш админов обновлён: {count}")
+
+
+async def _refresh_admins(bot: Bot, chat_id: int) -> int:
+    for key in [k for k in _admin_cache if k[0] == chat_id]:
         _admin_cache.pop(key, None)
     try:
-        admins = await bot.get_chat_administrators(message.chat.id)
+        admins = await bot.get_chat_administrators(chat_id)
         for admin in admins:
-            _admin_cache[(message.chat.id, admin.user.id)] = (
+            _admin_cache[(chat_id, admin.user.id)] = (
                 admin.status in {"creator", "administrator"},
                 time.monotonic(),
             )
-        count = len([a for a in admins if not a.user.is_bot])
+        return len([a for a in admins if not a.user.is_bot])
     except Exception:  # noqa: BLE001
-        count = 0
-    await message.answer(f"✅ Кэш админов обновлён: {count}")
+        return 0
 
 
 @router.callback_query(F.data == "fs:panel")
@@ -246,23 +254,194 @@ async def cb_active(call: CallbackQuery) -> None:
     await call.answer()
 
 
-@router.callback_query(F.data == "fs:settings")
-async def cb_settings(call: CallbackQuery) -> None:
-    row = await DB.get_force_sub_by_chat(call.message.chat.id) if call.message.chat.type in GROUP_TYPES else None
-    channels = _channels(row)
-    text = (
-        "⚙️ <b>Настройки ОП</b>\n\n"
-        f"Проверяемых каналов: {len(channels)}\n\n"
-        "Добавить: <code>/setsub @username</code>\n"
-        "Удалить: <code>/delsub @username</code>\n"
-        "Список: <code>/subs</code>\n"
-        "Обновить кэш админов: <code>/reload</code>"
-    )
+async def _render(call: CallbackQuery, text: str, kb: InlineKeyboardMarkup) -> None:
     try:
-        await call.message.edit_text(text, reply_markup=group_panel_back())
+        await call.message.edit_text(text, reply_markup=kb)
     except Exception:  # noqa: BLE001
-        await call.message.answer(text, reply_markup=group_panel_back())
+        try:
+            await call.message.answer(text, reply_markup=kb)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _flag(row, name: str) -> bool:
+    try:
+        return bool(row[name])
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
+def _int_setting(row, name: str) -> int:
+    try:
+        return int(row[name] or 0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        return 0
+
+
+@router.callback_query(F.data == "fs:settings")
+async def cb_settings(call: CallbackQuery, bot: Bot) -> None:
+    if call.message.chat.type not in GROUP_TYPES:
+        await call.answer("Настройки доступны в группе.", show_alert=True)
+        return
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    await _render(
+        call,
+        "⚙️ <b>Настройки</b>\n\nУправляйте параметрами бота в вашей группе.",
+        fs_settings_menu(),
+    )
     await call.answer()
+
+
+@router.callback_query(F.data == "fs:autodel")
+async def cb_autodel(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    row = await DB.get_force_sub_by_chat(call.message.chat.id)
+    current = _int_setting(row, "autodelete_sec")
+    status = f"включено ({current} сек.)" if current else "выключено"
+    await _render(
+        call,
+        "🕒 <b>Таймер на удаление сообщений бота</b>\n\n"
+        "Автоматическое удаление сообщений бота о подписке через заданное время. "
+        "Выберите интервал ниже.\n\n"
+        f"Статус: <b>{status}</b>",
+        fs_autodel_menu(current),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("fs:autodel:"))
+async def cb_autodel_set(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    try:
+        seconds = int(call.data.rsplit(":", 1)[-1])
+    except ValueError:
+        await call.answer()
+        return
+    if seconds not in {0, 15, 30, 45, 60, 120, 180, 240, 300}:
+        await call.answer()
+        return
+    await DB.set_force_setting(call.message.chat.id, "autodelete_sec", seconds)
+    status = f"включено ({seconds} сек.)" if seconds else "выключено"
+    await _render(
+        call,
+        "🕒 <b>Таймер на удаление сообщений бота</b>\n\n"
+        "Автоматическое удаление сообщений бота о подписке через заданное время. "
+        "Выберите интервал ниже.\n\n"
+        f"Статус: <b>{status}</b>",
+        fs_autodel_menu(seconds),
+    )
+    await call.answer("Сохранено")
+
+
+@router.callback_query(F.data == "fs:hidelinks")
+async def cb_hidelinks(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    row = await DB.get_force_sub_by_chat(call.message.chat.id)
+    enabled = _flag(row, "hide_links")
+    await _render(
+        call,
+        "🔗 <b>Скрыть ссылки</b>\n\n"
+        "Убирает текстовые ссылки из сообщения о подписке. Остаются только кнопки.\n\n"
+        f"Статус: <b>{'включено' if enabled else 'выключено'}</b>",
+        fs_toggle_menu("hidelinks", enabled),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("fs:hidelinks:"))
+async def cb_hidelinks_set(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    enabled = call.data.endswith(":on")
+    await DB.set_force_setting(call.message.chat.id, "hide_links", int(enabled))
+    await _render(
+        call,
+        "🔗 <b>Скрыть ссылки</b>\n\n"
+        "Убирает текстовые ссылки из сообщения о подписке. Остаются только кнопки.\n\n"
+        f"Статус: <b>{'включено' if enabled else 'выключено'}</b>",
+        fs_toggle_menu("hidelinks", enabled),
+    )
+    await call.answer("Сохранено")
+
+
+@router.callback_query(F.data == "fs:ephemeral")
+async def cb_ephemeral(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    row = await DB.get_force_sub_by_chat(call.message.chat.id)
+    enabled = _flag(row, "ephemeral")
+    await _render(
+        call,
+        "👁 <b>Эфемерные сообщения</b>\n\n"
+        "При проверке обязательной подписки сообщение увидит только пользователь, "
+        "которому нужно выполнить условия подписки. Для остальных участников оно будет "
+        "скрыто, чтобы избежать лишнего шума.\n\n"
+        "❗ Доставка не гарантирована — офлайн или старые клиенты могут не увидеть "
+        "сообщение (их сообщение всё равно удаляется). Для гарантированного показа "
+        "с минимумом шума лучше публичный промпт + автоудаление.\n\n"
+        f"Статус: <b>{'включено' if enabled else 'выключено'}</b>",
+        fs_toggle_menu("ephemeral", enabled),
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("fs:ephemeral:"))
+async def cb_ephemeral_set(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    enabled = call.data.endswith(":on")
+    await DB.set_force_setting(call.message.chat.id, "ephemeral", int(enabled))
+    await _render(
+        call,
+        "👁 <b>Эфемерные сообщения</b>\n\n"
+        "При проверке обязательной подписки сообщение увидит только пользователь, "
+        "которому нужно выполнить условия подписки. Для остальных участников оно будет "
+        "скрыто, чтобы избежать лишнего шума.\n\n"
+        "❗ Доставка не гарантирована — офлайн или старые клиенты могут не увидеть "
+        "сообщение (их сообщение всё равно удаляется). Для гарантированного показа "
+        "с минимумом шума лучше публичный промпт + автоудаление.\n\n"
+        f"Статус: <b>{'включено' if enabled else 'выключено'}</b>",
+        fs_toggle_menu("ephemeral", enabled),
+    )
+    await call.answer("Сохранено")
+
+
+@router.callback_query(F.data == "fs:topics")
+async def cb_topics(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    is_forum = bool(getattr(call.message.chat, "is_forum", False))
+    text = (
+        "🧵 <b>Управление ветками</b>\n\n"
+        + (
+            "Группа является форумом. Проверка подписки работает во всех ветках."
+            if is_forum
+            else "Эта группа не является форумом с топиками."
+        )
+    )
+    await _render(call, text, fs_back_settings())
+    await call.answer()
+
+
+@router.callback_query(F.data == "fs:refresh")
+async def cb_refresh(call: CallbackQuery, bot: Bot) -> None:
+    if not await _is_admin(bot, call.message.chat.id, call.from_user.id):
+        await call.answer("Вы не администратор этой группы.", show_alert=True)
+        return
+    count = await _refresh_admins(bot, call.message.chat.id)
+    await call.answer(f"✅ Кэш админов обновлён: {count}", show_alert=True)
 
 
 @router.callback_query(F.data == "fs:premium")
@@ -401,6 +580,19 @@ async def cmd_checksub(message: Message, bot: Bot) -> None:
     await message.answer("✅ Подписка подтверждена" if ok else "❌ Вы не подписаны на все каналы")
 
 
+@router.callback_query(F.data == "fs:check")
+async def cb_check_self(call: CallbackQuery, bot: Bot) -> None:
+    ok = await _check_user(bot, call.from_user.id, call.message.chat.id)
+    if not ok:
+        await call.answer("❌ Вы не подписаны на все каналы", show_alert=True)
+        return
+    try:
+        await call.message.delete()
+    except Exception:  # noqa: BLE001
+        pass
+    await call.answer("✅ Подписка подтверждена", show_alert=True)
+
+
 async def _check_user(bot: Bot, user_id: int, chat_id: int) -> bool:
     row = await DB.get_force_sub_by_chat(chat_id)
     if not row:
@@ -456,8 +648,8 @@ async def _delete_later(message: Message, delay: int = WARNING_TTL) -> None:
         pass
 
 
-def _schedule_warning_removal(message: Message) -> None:
-    task = asyncio.create_task(_delete_later(message))
+def _schedule_warning_removal(message: Message, delay: int = WARNING_TTL) -> None:
+    task = asyncio.create_task(_delete_later(message, delay))
     _pending_removals.add(task)
     task.add_done_callback(_pending_removals.discard)
 
@@ -487,10 +679,30 @@ async def enforce_subscription(message: Message, bot: Bot) -> None:
     if key in _warned:
         return
     _warned[key] = now
+
+    channels = _channels(row)
+    hide_links = _flag(row, "hide_links")
+    ephemeral = _flag(row, "ephemeral")
+    autodel = _int_setting(row, "autodelete_sec")
+    text = T.FORCED_SUB_WARNING
+    if not hide_links and channels:
+        text += "\n\n" + "\n".join(f"• {c}" for c in channels)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="✅ Проверить подписку", callback_data="fs:check")]
+        ]
+    )
+    kwargs: dict = {"reply_markup": kb}
+    if ephemeral:
+        # Bot API 9.x: сообщение видит только адресат, для остальных оно скрыто.
+        kwargs["receiver_user_id"] = message.from_user.id
+    warning = None
     try:
-        warning = await message.answer(
-            "❌ Чтобы писать в чате, подпишитесь на каналы из проверки подписки.",
-        )
-        _schedule_warning_removal(warning)
+        warning = await bot.send_message(message.chat.id, text, **kwargs)
     except Exception:  # noqa: BLE001
-        pass
+        try:
+            warning = await message.answer(text, reply_markup=kb)
+        except Exception:  # noqa: BLE001
+            return
+    if autodel:
+        _schedule_warning_removal(warning, autodel)

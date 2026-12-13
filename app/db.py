@@ -90,6 +90,9 @@ CREATE TABLE IF NOT EXISTS force_subs (
     chat_id     INTEGER NOT NULL,
     chat_title  TEXT,
     channels    TEXT NOT NULL DEFAULT '',
+    autodelete_sec INTEGER NOT NULL DEFAULT 0,
+    hide_links  INTEGER NOT NULL DEFAULT 0,
+    ephemeral   INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL,
     UNIQUE(owner_id, chat_id)
 );
@@ -242,6 +245,15 @@ class Database:
                     "UPDATE users SET bonus_balance=? WHERE id=?",
                     (min(int(balance), int(amount)), int(user_id)),
                 )
+        cur = await db.execute("PRAGMA table_info(force_subs)")
+        fcols = {str(row[1]) for row in await cur.fetchall()}
+        for name, ddl in (
+            ("autodelete_sec", "INTEGER NOT NULL DEFAULT 0"),
+            ("hide_links", "INTEGER NOT NULL DEFAULT 0"),
+            ("ephemeral", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if name not in fcols:
+                await db.execute(f"ALTER TABLE force_subs ADD COLUMN {name} {ddl}")
         await db.commit()
 
     async def _connect(self) -> aiosqlite.Connection:
@@ -858,6 +870,19 @@ class Database:
             await db.execute(
                 "UPDATE force_subs SET channels=? WHERE owner_id=? AND chat_id=?",
                 (channels, owner_id, chat_id),
+            )
+            await db.commit()
+        finally:
+            await db.close()
+
+    async def set_force_setting(self, chat_id: int, field: str, value: int) -> None:
+        if field not in {"autodelete_sec", "hide_links", "ephemeral"}:
+            raise ValueError(field)
+        db = await self._connect()
+        try:
+            await db.execute(
+                f"UPDATE force_subs SET {field}=? WHERE chat_id=?",
+                (int(value), chat_id),
             )
             await db.commit()
         finally:
