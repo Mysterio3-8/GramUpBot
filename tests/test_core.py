@@ -13,7 +13,7 @@ from app.services import levels, wallet  # noqa: E402
 
 
 def test_levels_progression():
-    assert levels.current_level(0).title == "Старт"
+    assert levels.current_level(0).title == "Новичок"
     assert levels.current_level(499).number == 1
     assert levels.current_level(500).number == 2
     assert levels.current_level(1500).number == 3
@@ -176,3 +176,87 @@ def test_same_origin_handles_null_origin():
     assert S.same_origin(Req({"Origin": "https://admin.example", "Host": "admin.example"})) is True
     assert S.same_origin(Req({"Origin": "https://evil.example", "Host": "admin.example"})) is False
     assert S.same_origin(Req({"Sec-Fetch-Site": "cross-site"})) is False
+
+
+def test_start_bonus_cannot_be_sent_by_check():
+    """Стартовый бонус тратится на рекламу, но чеком не переводится."""
+
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "test.db"))
+        await db.init()
+        user = await db.ensure_user(20, "new", "New")
+        start = CONFIG.start_bonus
+        assert int(user["balance"]) == start
+        assert int(user["bonus_balance"]) == start
+
+        # чек из чистого бонуса создать нельзя
+        assert await db.spend(20, 1_000, real_only=True) is False
+        # а на рекламу бонус тратится первым
+        assert await db.spend(20, 1_000) is True
+        user = await db.get_user(20)
+        assert int(user["balance"]) == start - 1_000
+        assert int(user["bonus_balance"]) == start - 1_000
+
+        # заработал 3 000 — только эта часть доступна чекам
+        await db.add_balance(20, 3_000)
+        user = await db.get_user(20)
+        assert int(user["balance"]) - int(user["bonus_balance"]) == 3_000
+        assert await db.spend(20, 3_000, real_only=True) is True
+        user = await db.get_user(20)
+        assert int(user["balance"]) == start - 1_000
+        assert int(user["bonus_balance"]) == start - 1_000
+
+    asyncio.run(scenario())
+
+
+def test_bonus_migration_for_old_database():
+    """База без колонки bonus_balance получает её и помечает стартовый бонус."""
+
+    async def scenario():
+        import sqlite3
+
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        path = os.path.join(tmp, "old.db")
+        db = Database(path)
+        await db.init()
+        con = sqlite3.connect(path)
+        con.execute("ALTER TABLE users DROP COLUMN bonus_balance")
+        con.execute("INSERT INTO users(id, balance, created_at) VALUES(21, 7000, 0)")
+        con.execute(
+            "INSERT INTO grants(user_id, kind, amount, created_at) VALUES(21, 'start', 5000, 0)"
+        )
+        con.commit()
+        con.close()
+
+        await db.init()
+        row = await db.get_user(21)
+        assert int(row["bonus_balance"]) == 5_000
+        # остаток сверх бонуса — реальные TRON
+        assert int(row["balance"]) - int(row["bonus_balance"]) == 2_000
+
+    asyncio.run(scenario())
+
+
+def test_bonus_migration_does_not_relabel_earned_money_on_restart():
+    """Повторный init() не должен превращать заработанные TRON в стартовый бонус."""
+
+    async def scenario():
+        tmp = tempfile.mkdtemp(prefix="PRTron_test_")
+        db = Database(os.path.join(tmp, "restart.db"))
+        await db.init()
+        await db.ensure_user(22, "worker", "Worker")
+        # потратил весь стартовый бонус на рекламу
+        assert await db.spend(22, CONFIG.start_bonus) is True
+        # заработал 3 000 на заданиях
+        await db.add_balance(22, 3_000)
+
+        # рестарт процесса — миграция не должна трогать bonus_balance
+        await db.init()
+        row = await db.get_user(22)
+        assert int(row["bonus_balance"]) == 0
+        assert int(row["balance"]) == 3_000
+        # заработанное остаётся доступным для чеков
+        assert await db.spend(22, 3_000, real_only=True) is True
+
+    asyncio.run(scenario())

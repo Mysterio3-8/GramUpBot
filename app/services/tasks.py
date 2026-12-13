@@ -37,6 +37,8 @@ async def is_subscribed(bot: Bot, chat_id: int, user_id: int) -> bool | None:
     except TelegramBadRequest as exc:
         log.warning("get_chat_member failed for %s: %s", chat_id, exc)
         return None
+    if member.status == "restricted":
+        return bool(member.is_member)
     return member.status in MEMBER_STATUSES
 
 
@@ -91,17 +93,6 @@ async def pay_referral_topup(user_id: int, stars: int) -> None:
     if bonus > 0:
         await DB.add_balance(ref_id, bonus)
         await DB.bump_setting_int(f"ref_total:{ref_id}:topup", bonus)
-
-
-async def credit_topup(user_id: int, stars: int, bot: Bot | None = None) -> int:
-    amount = CONFIG.to_rate(stars)
-    await DB.add_balance(user_id, amount)
-    if bot is not None:
-        await add_xp(bot, user_id, stars * levels.XP_REWARDS["topup_per_star"])
-    else:
-        await DB.add_xp(user_id, stars * levels.XP_REWARDS["topup_per_star"])
-    await pay_referral_topup(user_id, stars)
-    return amount
 
 
 def task_link(kind: str, username: str | None, chat_id: int | None) -> str:

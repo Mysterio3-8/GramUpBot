@@ -41,14 +41,15 @@ class HelpState(StatesGroup):
 
 
 def menu() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="❓ Частые вопросы", callback_data="help:faq")],
-            [InlineKeyboardButton(text="✍️ Написать в поддержку", callback_data="support:write")],
-            [InlineKeyboardButton(text="🚀 Основной бот", url=f"https://t.me/{CONFIG.username}")],
-            [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
-        ]
-    )
+    rows = [
+        [InlineKeyboardButton(text="❓ Частые вопросы", callback_data="help:faq")],
+        [InlineKeyboardButton(text="✍️ Написать в поддержку", callback_data="support:write")],
+        [InlineKeyboardButton(text="🚀 Основной бот", url=f"https://t.me/{CONFIG.username}")],
+        [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
+    ]
+    if BRAND.vk_link:
+        rows.append([InlineKeyboardButton(text="🔗 PR TRON во ВКонтакте", url=BRAND.vk_link)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def faq_menu() -> InlineKeyboardMarkup:

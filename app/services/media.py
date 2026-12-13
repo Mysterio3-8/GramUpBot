@@ -36,14 +36,11 @@ async def answer_card(
     caption: str,
     reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | None = None,
 ) -> None:
-    """Отправляет карточку с подписью; при любой ошибке — просто текст."""
-    path = card_path(card)
-    if path.exists():
-        try:
-            await target.answer_photo(FSInputFile(path), caption=caption, reply_markup=reply_markup)
-            return
-        except Exception:  # noqa: BLE001
-            log.exception("card %s failed", card)
+    """Отправляет текст раздела.
+
+    В оригинале все разделы — обычные текстовые сообщения с premium-emoji,
+    поэтому карточки не прикрепляем: так экран совпадает с эталоном.
+    """
     await target.answer(caption, reply_markup=reply_markup)
 
 
