@@ -118,6 +118,41 @@ def test_force_sub_settings_default_off_and_persist(tmp_path):
     asyncio.run(scenario())
 
 
+def test_enforce_subscription_ephemeral_hides_links_and_autodeletes(monkeypatch):
+    async def scenario():
+        forced_sub._warned.clear()
+        row = {
+            "channels": "@testchannel",
+            "hide_links": 1,
+            "ephemeral": 1,
+            "autodelete_sec": 30,
+        }
+        message = SimpleNamespace(
+            chat=SimpleNamespace(id=-100777),
+            from_user=SimpleNamespace(id=777, is_bot=False),
+            sender_chat=None,
+            text="привет",
+            delete=AsyncMock(),
+            answer=AsyncMock(),
+        )
+        bot = SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(delete=AsyncMock())))
+        monkeypatch.setattr(forced_sub.DB, "get_force_sub_by_chat", AsyncMock(return_value=row))
+        monkeypatch.setattr(forced_sub, "_is_admin", AsyncMock(return_value=False))
+        monkeypatch.setattr(forced_sub, "_check_user", AsyncMock(return_value=False))
+        scheduled: list[int] = []
+        monkeypatch.setattr(
+            forced_sub, "_schedule_warning_removal", lambda _msg, delay: scheduled.append(delay)
+        )
+        await forced_sub.enforce_subscription(message, bot)
+        message.delete.assert_awaited_once()
+        kwargs = bot.send_message.await_args.kwargs
+        sent_text = bot.send_message.await_args.args[1]
+        assert kwargs["receiver_user_id"] == 777
+        assert "@testchannel" not in sent_text
+        assert scheduled == [30]
+    asyncio.run(scenario())
+
+
 def test_main_and_help_link_visibility(monkeypatch):
     from dataclasses import replace
     from app import config, help_bot, keyboards
