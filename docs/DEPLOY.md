@@ -10,7 +10,7 @@
 | systemd | `gramup-bot.service` (автозапуск, `Restart=always`) |
 | База | `/opt/gramup-bot/data/app.db` (SQLite, создаётся сама) |
 | Логи | `journalctl -u gramup-bot -f` |
-| Git | https://github.com/Mysterio3-8/GramUpBot (ветка `main`, имя репозитория историческое) |
+| Git | https://github.com/Mysterio3-8/PRTronBot (ветка `main`; старое имя GramUpBot перенаправляет) |
 
 ## Важно: репозиторий SHA-256
 
@@ -108,7 +108,7 @@ aiogram.dispatcher: Run polling for bot @PRTronBot id=9255706521
 
 ```bash
 cd /opt
-git clone https://github.com/Mysterio3-8/GramUpBot.git gramup-bot
+git clone https://github.com/Mysterio3-8/PRTronBot.git gramup-bot
 cd gramup-bot
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
