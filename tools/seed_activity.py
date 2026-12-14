@@ -35,6 +35,7 @@ OWNER = 5852263277          # Илья, единственный админ
 SECOND = 9070453828         # второй тестовый аккаунт
 DEMO_BASE = 9_000_000_001
 DEMO_COUNT = 120
+DEMO_LAST = DEMO_BASE + DEMO_COUNT - 1
 MARKER = "seed_activity:v1"
 DAY = 86_400
 
@@ -191,9 +192,15 @@ async def cleanup() -> None:
         await DB.execute(
             "UPDATE tasks SET done=MAX(done-?,0) WHERE id=?", (int(amount), int(task_id))
         )
-    removed = await DB.execute("DELETE FROM submissions WHERE user_id>=?", (DEMO_BASE,))
-    await DB.execute("DELETE FROM grants WHERE user_id>=?", (DEMO_BASE,))
-    users = await DB.execute("DELETE FROM users WHERE id>=?", (DEMO_BASE,))
+    # только диапазон демо-id: у реальных пользователей id тоже может быть > DEMO_BASE
+    rng = (DEMO_BASE, DEMO_LAST)
+    removed = await DB.execute(
+        "DELETE FROM submissions WHERE user_id BETWEEN ? AND ?", rng
+    )
+    await DB.execute("DELETE FROM grants WHERE user_id BETWEEN ? AND ?", rng)
+    await DB.execute("DELETE FROM hidden_tasks WHERE user_id BETWEEN ? AND ?", rng)
+    await DB.execute("DELETE FROM subscription_retention WHERE user_id BETWEEN ? AND ?", rng)
+    users = await DB.execute("DELETE FROM users WHERE id BETWEEN ? AND ?", rng)
     await DB.execute("DELETE FROM settings WHERE key=?", (MARKER,))
     print(f"удалено выполнений: {removed}, демо-пользователей: {users}")
 
