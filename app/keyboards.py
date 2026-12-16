@@ -468,6 +468,4 @@ def links_menu() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="Чат поддержки", url=f"https://t.me/{BRAND.support.lstrip('@')}")],
         [InlineKeyboardButton(text="PR TRON | NEWS", url=BRAND.news_link)],
     ]
-    if BRAND.vk_link:
-        rows.append([InlineKeyboardButton(text="PR TRON во ВКонтакте", url=BRAND.vk_link)])
     return InlineKeyboardMarkup(inline_keyboard=rows)

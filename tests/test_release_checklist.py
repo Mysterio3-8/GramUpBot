@@ -154,16 +154,22 @@ def test_enforce_subscription_ephemeral_hides_links_and_autodeletes(monkeypatch)
 
 
 def test_main_and_help_link_visibility(monkeypatch):
-    from dataclasses import replace
+    from types import SimpleNamespace
     from app import config, help_bot, keyboards
+
     def links(menu):
         return [b.url for row in menu.inline_keyboard for b in row if b.url]
-    assert all("vk." not in link for link in links(help_bot.menu()) + links(keyboards.links_menu()))
-    brand = replace(config.BRAND, vk_link="https://vk.ru/prtronpiar")
-    monkeypatch.setattr(config, "BRAND", brand)
-    monkeypatch.setattr(help_bot, "BRAND", brand)
-    assert "https://vk.ru/prtronpiar" in links(help_bot.menu())
-    assert "https://vk.ru/prtronpiar" in links(keyboards.links_menu())
+
+    # Simulate a leftover brand attribute as well as an old deployment variable.
+    old_url = "https://vk.ru/old-pr-tron"
+    monkeypatch.setenv("BRAND_VK_LINK", old_url)
+    old_brand = SimpleNamespace(**vars(help_bot.BRAND), vk_link=old_url)
+    monkeypatch.setattr(help_bot, "BRAND", old_brand)
+    monkeypatch.setattr(config, "BRAND", old_brand)
+    for menu in (help_bot.menu(), keyboards.links_menu()):
+        assert old_url not in links(menu)
+        assert old_brand.news_link in links(menu)
+
 
 
 def test_help_start_returns_main_and_news_buttons():

@@ -57,7 +57,6 @@ class Brand:
         "BRAND_INSTRUCTION_LINK",
         "https://telegra.ph/Instrukciya-po-ispolzovaniyu-PR-TRON-12-12",
     )
-    vk_link: str = os.getenv("BRAND_VK_LINK", "")
     manager: str = os.getenv("BRAND_MANAGER", "@PRTronHelpBot")
     color_primary: str = os.getenv("BRAND_COLOR", "#10B981")
 
