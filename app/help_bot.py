@@ -47,8 +47,6 @@ def menu() -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text="🚀 Основной бот", url=f"https://t.me/{CONFIG.username}")],
         [InlineKeyboardButton(text="📰 Новости", url=BRAND.news_link)],
     ]
-    if BRAND.vk_link:
-        rows.append([InlineKeyboardButton(text="🔗 PR TRON во ВКонтакте", url=BRAND.vk_link)])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
