@@ -1,0 +1,30 @@
+[Unit]
+Description=PR TRON promo bot (@PRTronBot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=prtron
+Group=prtron
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/opt/gramup-bot/data
+WorkingDirectory=/opt/gramup-bot
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/gramup-bot/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
